@@ -17,10 +17,12 @@ import {
   OfflineBanner,
 } from '@/src/components';
 import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
-import { SAMPLE_REPORTS, SAMPLE_SESSIONS } from '@/src/data/sampleData';
+import { useReports, useSessions } from '@/src/hooks';
 import { GeneratedReport, ReportFormat } from '@/src/types';
 
 export default function ReportsScreen() {
+  const { sessions } = useSessions();
+  const { reports, generateReport, shareReport, deleteReport } = useReports();
   const [mode, setMode] = useState<'single' | 'multi'>('single');
   const [selectedSessionIdx, setSelectedSessionIdx] = useState(0);
   const [format, setFormat] = useState<ReportFormat>('fhwa_csv');
@@ -30,37 +32,62 @@ export default function ReportsScreen() {
     hourlyAggregates: true,
     telemetryHash: false,
   });
-  const [reports, setReports] = useState<GeneratedReport[]>(SAMPLE_REPORTS);
   const [deleteTarget, setDeleteTarget] = useState<GeneratedReport | null>(null);
+  const [exporting, setExporting] = useState(false);
 
-  const selectedSession = SAMPLE_SESSIONS[selectedSessionIdx];
+  const safeIdx = sessions.length > 0 ? selectedSessionIdx % sessions.length : 0;
+  const selectedSession = sessions[safeIdx];
 
   const toggleInclusion = (key: keyof typeof inclusions) => {
     setInclusions((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleGenerate = (action: 'share' | 'save') => {
-    const newReport: GeneratedReport = {
-      id: `report-${Date.now()}`,
-      filename: `${selectedSession.stationId}_${format === 'fhwa_csv' ? 'FHWA' : 'Matrix'}_${new Date().toISOString().slice(0, 10)}.csv`,
-      sessionId: selectedSession.id,
-      format,
-      createdAt: new Date().toISOString(),
-      fileSize: '142 KB',
-      fileSizeBytes: 145408,
-      recordCount: selectedSession.totalVehicles,
-      badge: format === 'fhwa_csv' ? 'FHWA Verified' : 'AASHTO Schema',
-    };
-    setReports((prev) => [newReport, ...prev]);
-    Alert.alert(
-      action === 'share' ? 'Report Ready to Share' : 'Saved to Device Storage',
-      `${newReport.filename} (${selectedSession.totalVehicles.toLocaleString()} rows) added to archive. Native file sharing & SQLite export will be wired in Phase 2.`
-    );
+  const handleGenerate = async (action: 'share' | 'save') => {
+    if (sessions.length === 0) {
+      Alert.alert(
+        'No Sessions Available',
+        'Record a live counting session or load demo data from Dashboard/Settings before exporting.'
+      );
+      return;
+    }
+
+    setExporting(true);
+    try {
+      const result = await generateReport({
+        mode,
+        sessionId: mode === 'single' ? selectedSession?.id : undefined,
+        format,
+        inclusions,
+        share: action === 'share',
+      });
+
+      if (action === 'save' || !result.shared) {
+        Alert.alert(
+          'Saved to Device Storage',
+          `${result.report.filename} (${result.report.recordCount.toLocaleString()} rows • ${result.report.fileSize}) saved to local storage.`
+        );
+      }
+    } catch (err) {
+      Alert.alert('Export Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleShareArchive = async (report: GeneratedReport) => {
+    try {
+      const shared = await shareReport(report);
+      if (!shared) {
+        Alert.alert('Sharing Unavailable', 'Sharing is not supported on this device.');
+      }
+    } catch (err) {
+      Alert.alert('Share Error', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleConfirmDelete = async () => {
     if (deleteTarget) {
-      setReports((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      await deleteReport(deleteTarget);
       setDeleteTarget(null);
     }
   };
@@ -78,7 +105,7 @@ export default function ReportsScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}>
-        <OfflineBanner showSampleTag />
+        <OfflineBanner />
 
         {/* Segmented Mode Switch */}
         <View style={styles.segmentWrap}>
@@ -110,32 +137,51 @@ export default function ReportsScreen() {
         <Card style={styles.configCard}>
           {/* Target Survey Session */}
           <Text style={styles.fieldLabel}>TARGET SURVEY SESSION</Text>
-          <Pressable
-            onPress={() =>
-              setSelectedSessionIdx((prev) => (prev + 1) % SAMPLE_SESSIONS.length)
-            }
-            style={styles.pickerBox}>
-            <View style={styles.pickerLeft}>
-              <Text style={styles.pickerTitle} numberOfLines={1}>
-                {selectedSession.locationName}
-              </Text>
-              <View style={styles.pickerMetaRow}>
-                <Badge
-                  label={`${selectedSession.totalVehicles.toLocaleString()} veh`}
-                  variant="primary"
-                />
+          {mode === 'multi' ? (
+            <View style={styles.pickerBox}>
+              <View style={styles.pickerLeft}>
+                <Text style={styles.pickerTitle}>
+                  All Stored Sessions ({sessions.length})
+                </Text>
                 <Text style={styles.pickerSub}>
-                  {(selectedSession.durationMinutes / 60).toFixed(1)}h •{' '}
-                  {selectedSession.status}
+                  Multi-day composite export across all local stations
                 </Text>
               </View>
             </View>
-            <MaterialCommunityIcons
-              name="chevron-down"
-              size={22}
-              color={Colors.textSecondary}
-            />
-          </Pressable>
+          ) : selectedSession ? (
+            <Pressable
+              onPress={() =>
+                setSelectedSessionIdx((prev) => (prev + 1) % sessions.length)
+              }
+              style={styles.pickerBox}>
+              <View style={styles.pickerLeft}>
+                <Text style={styles.pickerTitle} numberOfLines={1}>
+                  {selectedSession.locationName}
+                </Text>
+                <View style={styles.pickerMetaRow}>
+                  <Badge
+                    label={`${selectedSession.totalVehicles.toLocaleString()} veh`}
+                    variant="primary"
+                  />
+                  <Text style={styles.pickerSub}>
+                    {(selectedSession.durationMinutes / 60).toFixed(1)}h •{' '}
+                    {selectedSession.status}
+                  </Text>
+                </View>
+              </View>
+              <MaterialCommunityIcons
+                name="chevron-down"
+                size={22}
+                color={Colors.textSecondary}
+              />
+            </Pressable>
+          ) : (
+            <View style={styles.pickerBox}>
+              <Text style={styles.pickerSub}>
+                No sessions in SQLite yet. Record a session or load demo data.
+              </Text>
+            </View>
+          )}
 
           {/* Export Format */}
           <Text style={[styles.fieldLabel, { marginTop: 8 }]}>EXPORT FORMAT</Text>
@@ -222,16 +268,20 @@ export default function ReportsScreen() {
               <Badge label="Instant compile < 0.2s" variant="success" />
             </View>
             <Text style={styles.estimatorBody}>
-              {selectedSession.totalVehicles.toLocaleString()} individual count
-              rows • 12 hourly summary rows • 142 KB (CSV)
+              {mode === 'multi'
+                ? `${sessions.reduce((acc, s) => acc + s.totalVehicles, 0).toLocaleString()} total vehicles across ${sessions.length} sessions`
+                : selectedSession
+                  ? `${selectedSession.totalVehicles.toLocaleString()} individual count rows • ${format === 'fhwa_csv' ? 'FHWA CSV' : 'Summary Matrix'}`
+                  : '0 rows • Select or record a session'}
             </Text>
           </View>
         </Card>
 
         {/* Export CTAs */}
         <Button
-          title="Generate & Share CSV Report"
+          title={exporting ? 'Generating CSV...' : 'Generate & Share CSV Report'}
           onPress={() => handleGenerate('share')}
+          disabled={exporting}
           leftIcon={
             <MaterialCommunityIcons
               name="share-variant"
@@ -244,6 +294,7 @@ export default function ReportsScreen() {
           title="Save to Device Storage"
           variant="outline"
           onPress={() => handleGenerate('save')}
+          disabled={exporting}
           leftIcon={
             <MaterialCommunityIcons
               name="download-outline"
@@ -294,12 +345,7 @@ export default function ReportsScreen() {
                 </View>
                 <View style={styles.reportActions}>
                   <Pressable
-                    onPress={() =>
-                      Alert.alert(
-                        'Share Report',
-                        `Android Share Sheet for ${report.filename} will be connected in Phase 2.`
-                      )
-                    }
+                    onPress={() => handleShareArchive(report)}
                     style={styles.iconBtn}>
                     <MaterialCommunityIcons
                       name="share-variant-outline"

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -20,21 +20,49 @@ import {
   Typography,
   VEHICLE_CATEGORIES,
 } from '@/src/constants';
-import {
-  SAMPLE_DASHBOARD,
-  SAMPLE_HOURLY_DATA,
-  SAMPLE_SESSIONS,
-} from '@/src/data/sampleData';
+import { seedDemoData } from '@/src/database';
+import { notifyDatabaseChanged, useDashboard } from '@/src/hooks';
 
 export default function DashboardScreen() {
   const router = useRouter();
-  const { classification } = SAMPLE_DASHBOARD;
+  const { summary } = useDashboard();
+  const [seeding, setSeeding] = useState(false);
 
-  const categoryCounts: Record<string, { count: number; percentage: number }> = {
-    car: classification.cars,
-    motorcycle: classification.motorcycles,
-    truck: classification.trucks,
-    bus: classification.buses,
+  const stationId = summary?.stationId ?? 'ST-402';
+  const locationName = summary?.locationName ?? 'Station #104 Arterial Bypass';
+  const corridor = summary?.corridor ?? 'Local SQLite Offline Engine';
+  const shiftStart = summary?.shiftStart ?? '07:00';
+  const shiftEnd = summary?.shiftEnd ?? '19:00';
+  const todayTotal = summary?.todayTotal ?? 0;
+  const liveFlowRate = summary?.liveFlowRate ?? 0;
+  const lastVehicleAgo = summary?.lastVehicleAgo ?? 'No events';
+  const hourlyData = summary?.hourlyData ?? [];
+  const recentSessions = summary?.recentSessions ?? [];
+
+  const categoryCounts = summary?.classification ?? {
+    car: { count: 0, percentage: 0 },
+    motorcycle: { count: 0, percentage: 0 },
+    truck: { count: 0, percentage: 0 },
+    bus: { count: 0, percentage: 0 },
+  };
+
+  const peakHourlyValue =
+    hourlyData.length > 0 ? Math.max(...hourlyData.map((h) => h.value)) : 0;
+
+  const handleLoadDemo = async () => {
+    setSeeding(true);
+    try {
+      const res = await seedDemoData();
+      notifyDatabaseChanged();
+      Alert.alert(
+        'Demo Data Loaded',
+        `Added ${res.sessionsAdded} sessions and ${res.eventsAdded.toLocaleString()} count events to local SQLite.`
+      );
+    } catch (err) {
+      Alert.alert('Seed Error', String(err));
+    } finally {
+      setSeeding(false);
+    }
   };
 
   return (
@@ -42,8 +70,8 @@ export default function DashboardScreen() {
       <AppHeader
         title="Traffic Count"
         subtitle="Survey Dashboard"
-        stationId={SAMPLE_DASHBOARD.stationId}
-        isOnline={SAMPLE_DASHBOARD.isOnline}
+        stationId={stationId}
+        isOnline
       />
 
       <ScrollView
@@ -60,15 +88,18 @@ export default function DashboardScreen() {
                   color={Colors.primaryDark}
                 />
                 <Text style={styles.stationName} numberOfLines={1}>
-                  {SAMPLE_DASHBOARD.locationName}
+                  {locationName}
                 </Text>
               </View>
-              <Text style={styles.corridorText}>{SAMPLE_DASHBOARD.corridor}</Text>
+              <Text style={styles.corridorText}>{corridor}</Text>
             </View>
-            <Badge label="Active Shift" variant="secondary" />
+            <Badge
+              label={summary?.activeSession ? 'Active Shift' : 'Standby'}
+              variant={summary?.activeSession ? 'secondary' : 'subtle'}
+            />
           </View>
 
-          <OfflineBanner showSampleTag />
+          <OfflineBanner />
 
           <View style={styles.shiftPill}>
             <MaterialCommunityIcons
@@ -77,8 +108,7 @@ export default function DashboardScreen() {
               color={Colors.textMuted}
             />
             <Text style={styles.shiftText}>
-              {SAMPLE_DASHBOARD.shiftStart} – {SAMPLE_DASHBOARD.shiftEnd} (In
-              Progress • {SAMPLE_DASHBOARD.shiftElapsed} elapsed)
+              Shift Window: {shiftStart} – {shiftEnd}
             </Text>
           </View>
         </Card>
@@ -95,14 +125,12 @@ export default function DashboardScreen() {
             </View>
             <View style={styles.activeFeedBadge}>
               <View style={styles.activeDot} />
-              <Text style={styles.activeFeedText}>Active Feed</Text>
+              <Text style={styles.activeFeedText}>SQLite Live</Text>
             </View>
           </View>
 
           <View style={styles.heroMetricRow}>
-            <Text style={styles.heroValue}>
-              {SAMPLE_DASHBOARD.todayTotal.toLocaleString()}
-            </Text>
+            <Text style={styles.heroValue}>{todayTotal.toLocaleString()}</Text>
             <Text style={styles.heroUnit}>vehicles</Text>
           </View>
 
@@ -110,24 +138,17 @@ export default function DashboardScreen() {
             <View style={styles.heroStatBox}>
               <Text style={styles.heroStatLabel}>Live Flow Rate</Text>
               <View style={styles.heroStatValRow}>
-                <Text style={styles.heroStatVal}>
-                  {SAMPLE_DASHBOARD.liveFlowRate}
-                </Text>
+                <Text style={styles.heroStatVal}>{liveFlowRate}</Text>
                 <Text style={styles.heroStatUnit}>veh/hr</Text>
               </View>
             </View>
             <View style={styles.heroStatBox}>
-              <Text style={styles.heroStatLabel}>Peak Variance</Text>
+              <Text style={styles.heroStatLabel}>Recent Sessions</Text>
               <View style={styles.heroStatValRow}>
-                <MaterialCommunityIcons
-                  name="trending-up"
-                  size={17}
-                  color={Colors.vehicleCarTint}
-                />
                 <Text style={[styles.heroStatVal, { color: Colors.vehicleCarTint }]}>
-                  +{SAMPLE_DASHBOARD.peakVariance}%
+                  {recentSessions.length}
                 </Text>
-                <Text style={styles.heroStatUnit}>vs yest.</Text>
+                <Text style={styles.heroStatUnit}>stored</Text>
               </View>
             </View>
           </View>
@@ -140,12 +161,10 @@ export default function DashboardScreen() {
                 color={Colors.primaryFixed}
               />
               <Text style={styles.heroFooterText}>
-                Last vehicle recorded {SAMPLE_DASHBOARD.lastVehicleAgo} ago
+                Last vehicle: {lastVehicleAgo === 'No events' ? 'No events yet' : `${lastVehicleAgo} ago`}
               </Text>
             </View>
-            <Text style={styles.heroSyncId}>
-              Sync ID: {SAMPLE_DASHBOARD.syncId}
-            </Text>
+            <Text style={styles.heroSyncId}>Station: {stationId}</Text>
           </View>
         </View>
 
@@ -263,12 +282,20 @@ export default function DashboardScreen() {
           <View style={styles.chartHeader}>
             <View>
               <Text style={styles.sectionTitle}>Hourly Volume Distribution</Text>
-              <Text style={styles.chartSub}>Window: 07:00 – 12:00</Text>
+              <Text style={styles.chartSub}>Today • Local Time</Text>
             </View>
-            <Badge label="Peak: 428 veh" variant="motorcycle" />
+            <Badge label={`Peak: ${peakHourlyValue} veh`} variant="motorcycle" />
           </View>
 
-          <HourlyBarChart data={SAMPLE_HOURLY_DATA} />
+          {hourlyData.length > 0 ? (
+            <HourlyBarChart data={hourlyData} />
+          ) : (
+            <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+              <Text style={{ ...Typography.bodySm, color: Colors.textMuted }}>
+                No hourly traffic data recorded today yet.
+              </Text>
+            </View>
+          )}
 
           <View style={styles.chartLegend}>
             <View style={styles.legendItems}>
@@ -289,7 +316,7 @@ export default function DashboardScreen() {
               </View>
             </View>
             <Text style={styles.legendTotal}>
-              Total: {SAMPLE_DASHBOARD.todayTotal.toLocaleString()}
+              Total: {todayTotal.toLocaleString()}
             </Text>
           </View>
         </Card>
@@ -309,14 +336,42 @@ export default function DashboardScreen() {
             </Pressable>
           </View>
 
-          {SAMPLE_SESSIONS.slice(0, 2).map((session) => (
-            <SessionCard
-              key={session.id}
-              session={session}
-              compact
-              onPress={() => router.push(`/sessions/${session.id}`)}
-            />
-          ))}
+          {recentSessions.length > 0 ? (
+            recentSessions.slice(0, 2).map((session) => (
+              <SessionCard
+                key={session.id}
+                session={session}
+                compact
+                onPress={() => router.push(`/sessions/${session.id}`)}
+              />
+            ))
+          ) : (
+            <Card style={{ alignItems: 'center', paddingVertical: 20, gap: 10 }}>
+              <MaterialCommunityIcons
+                name="database-plus-outline"
+                size={36}
+                color={Colors.textMuted}
+              />
+              <Text style={{ ...Typography.headlineSm, color: Colors.textPrimary }}>
+                No Survey Sessions Yet
+              </Text>
+              <Text
+                style={{
+                  ...Typography.bodySm,
+                  color: Colors.textSecondary,
+                  textAlign: 'center',
+                }}>
+                Start a live counting session above, or load sample demo records
+                into SQLite to explore analytics and CSV exports.
+              </Text>
+              <Button
+                title={seeding ? 'Loading Demo Data...' : 'Load Demo Data'}
+                variant="subtle"
+                onPress={handleLoadDemo}
+                disabled={seeding}
+              />
+            </Card>
+          )}
         </View>
       </ScrollView>
     </View>

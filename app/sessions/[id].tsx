@@ -18,21 +18,96 @@ import {
   Typography,
   VEHICLE_CATEGORIES,
 } from '@/src/constants';
-import { SAMPLE_SESSION_DETAIL } from '@/src/data/sampleData';
+import { notifyDatabaseChanged, useSessionDetail } from '@/src/hooks';
+import { generateAndSaveReport } from '@/src/services';
 
 export default function SessionDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [deleteVisible, setDeleteVisible] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const { detail, loading, deleteCurrentSession } = useSessionDetail(id);
 
-  const detail = SAMPLE_SESSION_DETAIL;
+  if (loading) {
+    return (
+      <View style={styles.screen}>
+        <AppHeader title="Session Details" subtitle="Loading..." stationId="ST-402" showBack />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ ...Typography.bodyMd, color: Colors.textSecondary }}>
+            Loading session from SQLite...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (!detail) {
+    return (
+      <View style={styles.screen}>
+        <AppHeader title="Session Details" subtitle="Not Found" stationId="ST-402" showBack />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }}>
+          <Text style={{ ...Typography.headlineSm, color: Colors.textPrimary }}>
+            Session Not Found
+          </Text>
+          <Text style={{ ...Typography.bodySm, color: Colors.textSecondary, textAlign: 'center' }}>
+            This session may have been deleted from local SQLite storage.
+          </Text>
+          <Button title="Back to Sessions" onPress={() => router.back()} />
+        </View>
+      </View>
+    );
+  }
+
+  const { session } = detail;
+  const durationHours = (Math.max(session.durationMinutes, 1) / 60).toFixed(1);
+  const startStr = new Date(session.startTime).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const startClock = new Date(session.startTime).toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const endClock = session.endTime
+    ? new Date(session.endTime).toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : 'In Progress';
+
+  const handleExportSessionCsv = async () => {
+    setExporting(true);
+    try {
+      const res = await generateAndSaveReport({
+        mode: 'single',
+        sessionId: session.id,
+        format: 'fhwa_csv',
+        inclusions: {
+          rawTimestamps: true,
+          directionalMatrix: true,
+          hourlyAggregates: true,
+          telemetryHash: true,
+        },
+        share: true,
+      });
+      notifyDatabaseChanged();
+      if (!res.shared) {
+        Alert.alert('CSV Exported', `Saved ${res.report.filename} (${res.report.fileSize}).`);
+      }
+    } catch (err) {
+      Alert.alert('Export Error', String(err));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <View style={styles.screen}>
       <AppHeader
         title="Session Details"
-        subtitle={id ? `#${id.toUpperCase()}` : '#TRF-9024'}
-        stationId="ST-402"
+        subtitle={`#${session.id.slice(0, 12).toUpperCase()}`}
+        stationId={session.stationId}
         showBack
       />
 
@@ -40,7 +115,7 @@ export default function SessionDetailsScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}>
-        <OfflineBanner showSampleTag />
+        <OfflineBanner />
 
         {/* Audit Verified Banner */}
         <View style={styles.auditBanner}>
@@ -50,9 +125,13 @@ export default function SessionDetailsScreen() {
             color={Colors.primaryDark}
           />
           <Text style={styles.auditText}>
-            Audit Session Verified • Ready for Transit
+            {session.status === 'verified'
+              ? 'Audit Session Verified • Ready for Transit'
+              : session.status === 'in_progress'
+                ? 'Active Session • Writing to SQLite'
+                : 'Completed Session • Stored Locally'}
           </Text>
-          <Badge label="#TRF-9024" variant="primary" />
+          <Badge label={session.stationId} variant="primary" />
         </View>
 
         {/* Station & Metadata Card */}
@@ -67,11 +146,13 @@ export default function SessionDetailsScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <View style={styles.locTitleRow}>
-                <Text style={styles.locTitle}>Arterial Route 12</Text>
-                <Badge label="Corridor S" variant="subtle" />
+                <Text style={styles.locTitle} numberOfLines={1}>
+                  {session.locationName}
+                </Text>
+                <Badge label={session.direction} variant="subtle" />
               </View>
               <Text style={styles.locSub}>
-                South Gate Crossing & Interchange
+                {session.corridor ?? 'Local Survey Corridor'}
               </Text>
             </View>
           </View>
@@ -83,7 +164,7 @@ export default function SessionDetailsScreen() {
               color={Colors.textSecondary}
             />
             <Text style={styles.metaText}>
-              Nov 20, 2026 • 07:00 AM – 19:00 PM (12.0 Hrs)
+              {startStr} • {startClock} – {endClock} ({durationHours} Hrs)
             </Text>
           </View>
           <View style={styles.metaPill}>
@@ -93,19 +174,21 @@ export default function SessionDetailsScreen() {
               color={Colors.textSecondary}
             />
             <Text style={styles.metaText}>
-              Recorded Video Import (1080p 30fps)
+              {session.source === 'live_camera'
+                ? 'Live Camera / Manual Field Count'
+                : 'Recorded Video Import'}
             </Text>
           </View>
 
           <View style={styles.qualityRow}>
             <Text style={styles.qualityText}>
               <Text style={{ fontWeight: '700', color: Colors.textPrimary }}>
-                {detail.confidenceAvg}%
+                {session.confidenceAvg}%
               </Text>{' '}
               Confidence
             </Text>
             <Text style={styles.qualityText}>
-              • {detail.duplicatesSuppressed} duplicate drops suppressed
+              • {session.duplicatesSuppressed} duplicate drops suppressed
             </Text>
             <Text style={styles.zeroLoss}>Zero Data Loss</Text>
           </View>
@@ -115,11 +198,11 @@ export default function SessionDetailsScreen() {
         <Card style={styles.sectionCard}>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.overline}>GROSS TRAFFIC COUNT</Text>
-            <Badge label="+8.3% vs baseline" variant="success" />
+            <Badge label={session.status} variant="success" />
           </View>
           <View style={styles.grossRow}>
             <Text style={styles.grossVal}>
-              {detail.totalVehicles.toLocaleString()}
+              {session.totalVehicles.toLocaleString()}
             </Text>
             <Text style={styles.grossUnit}>vehicles</Text>
           </View>
@@ -135,11 +218,13 @@ export default function SessionDetailsScreen() {
               <Text style={[styles.summaryVal, { color: Colors.primaryDark }]}>
                 {detail.peakFlowRate.toLocaleString()}
               </Text>
-              <Text style={styles.summaryUnit}>veh / hr (08h)</Text>
+              <Text style={styles.summaryUnit}>
+                veh / hr ({detail.peakFlowHour})
+              </Text>
             </View>
             <View style={styles.summaryBox}>
               <Text style={styles.summaryLabel}>Duration</Text>
-              <Text style={styles.summaryVal}>12.0</Text>
+              <Text style={styles.summaryVal}>{durationHours}</Text>
               <Text style={styles.summaryUnit}>continuous hrs</Text>
             </View>
           </View>
@@ -249,29 +334,33 @@ export default function SessionDetailsScreen() {
         <Card style={styles.sectionCard}>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.cardTitle}>Hourly Volume Distribution</Text>
-            <Badge label="Peak: 1,120 veh/hr" variant="primary" />
+            <Badge label={`Peak: ${detail.peakFlowRate.toLocaleString()} veh/hr`} variant="primary" />
           </View>
-          <HourlyBarChart data={detail.hourlyDistribution} />
+          {detail.hourlyDistribution.length > 0 ? (
+            <HourlyBarChart data={detail.hourlyDistribution} />
+          ) : (
+            <Text style={{ ...Typography.bodySm, color: Colors.textMuted }}>
+              No hourly interval data recorded for this session yet.
+            </Text>
+          )}
         </Card>
 
         {/* Calibration & Engine Telemetry */}
         <Card style={styles.sectionCard}>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.cardTitle}>Calibration & Engine Telemetry</Text>
-            <Badge label="FP16 Locked" variant="success" />
+            <Badge label="SQLite Local" variant="success" />
           </View>
-          <TelemetryRow label="Neural Detector Model" value={detail.detectorModel} />
-          <TelemetryRow label="Detection Tripwire Trigger" value={detail.tripwireConfig} />
-          <TelemetryRow label="Cryptographic Checksum" value={detail.checksum} />
-          <TelemetryRow
-            label="Local Persistence Format"
-            value="Local SQLite (14.2 MB batch payload)"
-          />
+          <TelemetryRow label="Session ID" value={session.id} />
+          <TelemetryRow label="Station & Direction" value={`${session.stationId} • ${session.direction}`} />
+          <TelemetryRow label="Sync Status" value={session.syncStatus.toUpperCase()} />
+          <TelemetryRow label="Local Persistence Format" value="SQLite (traffic_count.db)" />
         </Card>
 
         <Button
-          title="Export CSV Report (FHWA / AASHTO)"
-          onPress={() => router.push('/(tabs)/reports')}
+          title={exporting ? 'Exporting CSV...' : 'Export CSV Report (FHWA / AASHTO)'}
+          onPress={handleExportSessionCsv}
+          disabled={exporting}
           leftIcon={
             <MaterialCommunityIcons
               name="download"
@@ -300,9 +389,9 @@ export default function SessionDetailsScreen() {
         message="This will permanently remove the session and all associated count events from local SQLite."
         confirmLabel="Delete Session"
         destructive
-        onConfirm={() => {
+        onConfirm={async () => {
           setDeleteVisible(false);
-          Alert.alert('Phase 1 UI Preview', 'Session deletion will be persisted in Phase 2.');
+          await deleteCurrentSession();
           router.back();
         }}
         onCancel={() => setDeleteVisible(false)}

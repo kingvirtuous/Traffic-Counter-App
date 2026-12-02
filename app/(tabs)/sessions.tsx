@@ -17,7 +17,8 @@ import {
   SessionCard,
 } from '@/src/components';
 import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
-import { SAMPLE_SESSIONS } from '@/src/data/sampleData';
+import { seedDemoData } from '@/src/database';
+import { notifyDatabaseChanged, useSessions } from '@/src/hooks';
 
 type FilterType = 'all' | 'live_camera' | 'video_import' | 'completed' | 'in_progress';
 
@@ -33,9 +34,10 @@ export default function SessionsScreen() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
+  const { sessions } = useSessions();
 
   const filteredSessions = useMemo(() => {
-    return SAMPLE_SESSIONS.filter((session) => {
+    return sessions.filter((session) => {
       const matchesFilter =
         activeFilter === 'all' ||
         (activeFilter === 'live_camera' && session.source === 'live_camera') ||
@@ -98,7 +100,7 @@ export default function SessionsScreen() {
           />
         </View>
 
-        <OfflineBanner showSampleTag />
+        <OfflineBanner />
 
         {/* Search Input */}
         <View style={styles.searchWrap}>
@@ -164,19 +166,33 @@ export default function SessionsScreen() {
               size={44}
               color={Colors.textMuted}
             />
-            <Text style={styles.emptyTitle}>No matching sessions</Text>
-            <Text style={styles.emptyDesc}>
-              Try adjusting your search query or filter selection, or start a new
-              traffic observation session.
+            <Text style={styles.emptyTitle}>
+              {sessions.length === 0 ? 'No stored sessions yet' : 'No matching sessions'}
             </Text>
-            <Button
-              title="Reset Filters"
-              variant="subtle"
-              onPress={() => {
-                setSearchQuery('');
-                setActiveFilter('all');
-              }}
-            />
+            <Text style={styles.emptyDesc}>
+              {sessions.length === 0
+                ? 'Start a new live counting session or load demo data into SQLite.'
+                : 'Try adjusting your search query or filter selection, or start a new traffic observation session.'}
+            </Text>
+            {sessions.length === 0 ? (
+              <Button
+                title="Load Demo Data"
+                variant="subtle"
+                onPress={async () => {
+                  await seedDemoData();
+                  notifyDatabaseChanged();
+                }}
+              />
+            ) : (
+              <Button
+                title="Reset Filters"
+                variant="subtle"
+                onPress={() => {
+                  setSearchQuery('');
+                  setActiveFilter('all');
+                }}
+              />
+            )}
           </Card>
         )}
 

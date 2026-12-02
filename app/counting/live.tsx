@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   ImageBackground,
   Pressable,
   StatusBar,
@@ -11,34 +12,111 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ConfirmModal } from '@/src/components';
-import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
+import { BorderRadius, Colors, Spacing, Typography, VehicleCategory } from '@/src/constants';
+import { notifyDatabaseChanged } from '@/src/hooks';
+import {
+  completeSession,
+  recordManualVehicle,
+  startLiveSession,
+} from '@/src/services';
+
+function formatDurationClock(totalSec: number): string {
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatShiftLabel(totalSec: number): string {
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return `${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+}
 
 export default function LiveCountingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [stopModalVisible, setStopModalVisible] = useState(false);
-  const [tripwireOffset, setTripwireOffset] = useState(56); // percentage from top
+  const [tripwireOffset, setTripwireOffset] = useState(56);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const creatingRef = useRef(false);
 
   const [counts, setCounts] = useState({
-    total: 1482,
-    cars: 894,
-    motorcycles: 382,
-    buses: 54,
-    trucks: 152,
+    total: 0,
+    cars: 0,
+    motorcycles: 0,
+    buses: 0,
+    trucks: 0,
   });
 
-  const handleSimulateIncrement = (
-    key: 'cars' | 'motorcycles' | 'buses' | 'trucks'
-  ) => {
+  useEffect(() => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    startLiveSession()
+      .then((session) => {
+        setSessionId(session.id);
+        notifyDatabaseChanged();
+      })
+      .catch((err) => {
+        Alert.alert('Database Error', String(err));
+      });
+  }, []);
+
+  useEffect(() => {
     if (isPaused) return;
+    const timer = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPaused]);
+
+  const handleManualCount = async (
+    key: 'cars' | 'motorcycles' | 'buses' | 'trucks',
+    category: VehicleCategory
+  ) => {
+    if (isPaused || !sessionId) return;
+
+    // Optimistic UI update + immediate SQLite write
     setCounts((prev) => ({
       ...prev,
       total: prev.total + 1,
       [key]: prev[key] + 1,
     }));
+
+    try {
+      await recordManualVehicle(sessionId, category, 'inbound');
+      notifyDatabaseChanged();
+    } catch (err) {
+      Alert.alert('Count Error', String(err));
+    }
   };
+
+  const handleStopAndSave = async () => {
+    if (!sessionId || saving) return;
+    setSaving(true);
+    try {
+      await completeSession(sessionId, elapsedSeconds);
+      notifyDatabaseChanged();
+      setStopModalVisible(false);
+      router.replace(`/sessions/${sessionId}`);
+    } catch (err) {
+      Alert.alert('Save Error', String(err));
+      setSaving(false);
+    }
+  };
+
+  const pct = (n: number) =>
+    counts.total > 0 ? `${((n / counts.total) * 100).toFixed(1)}%` : '0.0%';
+
+  const flowRate =
+    elapsedSeconds > 0
+      ? Math.round((counts.total / Math.max(elapsedSeconds, 1)) * 3600)
+      : 0;
 
   return (
     <View style={styles.screen}>
@@ -73,7 +151,7 @@ export default function LiveCountingScreen() {
                   ]}
                 />
                 <Text style={styles.recText}>
-                  {isPaused ? 'PAUSED' : 'REC 01:24:18'}
+                  {isPaused ? 'PAUSED' : `REC ${formatDurationClock(elapsedSeconds)}`}
                 </Text>
               </View>
               <View style={styles.fpsPill}>
@@ -131,7 +209,7 @@ export default function LiveCountingScreen() {
 
           <View style={styles.previewNotice}>
             <Text style={styles.previewNoticeText}>
-              Simulated Camera Preview (Phase 1 UI) • Tap mini counters to test
+              Manual Tap Mode (SQLite Active) • Tap counters below to log vehicles
             </Text>
           </View>
         </View>
@@ -210,12 +288,12 @@ export default function LiveCountingScreen() {
             </View>
             <View style={styles.shiftBox}>
               <Text style={styles.shiftBoxLabel}>SHIFT TIME</Text>
-              <Text style={styles.shiftBoxVal}>01h 24m 18s</Text>
+              <Text style={styles.shiftBoxVal}>{formatShiftLabel(elapsedSeconds)}</Text>
             </View>
             <View style={styles.shiftBox}>
               <Text style={styles.shiftBoxLabel}>EST. FLOW RATE</Text>
               <Text style={[styles.shiftBoxVal, { color: '#38BDF8' }]}>
-                348 veh/hr
+                {flowRate} veh/hr
               </Text>
             </View>
           </View>
@@ -225,34 +303,34 @@ export default function LiveCountingScreen() {
             <HudCounter
               label="Cars"
               count={counts.cars}
-              pct="60.3%"
+              pct={pct(counts.cars)}
               color={Colors.vehicleCar}
               icon="car"
-              onPress={() => handleSimulateIncrement('cars')}
+              onPress={() => handleManualCount('cars', 'car')}
             />
             <HudCounter
               label="M/Cycles"
               count={counts.motorcycles}
-              pct="25.8%"
+              pct={pct(counts.motorcycles)}
               color={Colors.vehicleMoto}
               icon="motorbike"
-              onPress={() => handleSimulateIncrement('motorcycles')}
+              onPress={() => handleManualCount('motorcycles', 'motorcycle')}
             />
             <HudCounter
               label="Buses"
               count={counts.buses}
-              pct="3.6%"
+              pct={pct(counts.buses)}
               color={Colors.vehicleBus}
               icon="bus"
-              onPress={() => handleSimulateIncrement('buses')}
+              onPress={() => handleManualCount('buses', 'bus')}
             />
             <HudCounter
               label="Trucks"
               count={counts.trucks}
-              pct="10.3%"
+              pct={pct(counts.trucks)}
               color={Colors.vehicleTruck}
               icon="truck"
-              onPress={() => handleSimulateIncrement('trucks')}
+              onPress={() => handleManualCount('trucks', 'truck')}
             />
           </View>
 
@@ -304,12 +382,9 @@ export default function LiveCountingScreen() {
         visible={stopModalVisible}
         title="Stop & Save Session?"
         message={`End this live observation session with ${counts.total.toLocaleString()} counted vehicles and save to local SQLite?`}
-        confirmLabel="Stop & Save"
+        confirmLabel={saving ? 'Saving...' : 'Stop & Save'}
         destructive
-        onConfirm={() => {
-          setStopModalVisible(false);
-          router.replace('/sessions/session-001');
-        }}
+        onConfirm={handleStopAndSave}
         onCancel={() => setStopModalVisible(false)}
       />
     </View>

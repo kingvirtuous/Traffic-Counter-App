@@ -15,6 +15,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
+import { useDatabase } from '@/src/hooks';
 
 export { ErrorBoundary } from 'expo-router';
 
@@ -33,18 +34,20 @@ export default function RootLayout() {
     JetBrainsMono_600SemiBold,
     JetBrainsMono_700Bold,
   });
+  const { isReady: dbReady, error: dbError } = useDatabase();
 
   useEffect(() => {
     if (error) throw error;
-  }, [error]);
+    if (dbError) throw dbError;
+  }, [error, dbError]);
 
   useEffect(() => {
-    if (loaded) {
+    if (loaded && dbReady) {
       SplashScreen.hideAsync();
     }
-  }, [loaded]);
+  }, [loaded, dbReady]);
 
-  if (!loaded) {
+  if (!loaded || !dbReady) {
     return null;
   }
 

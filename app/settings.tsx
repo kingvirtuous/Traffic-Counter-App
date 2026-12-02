@@ -18,18 +18,77 @@ import {
   ConfirmModal,
 } from '@/src/components';
 import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
+import { clearAllDatabaseData, seedDemoData } from '@/src/database';
+import { notifyDatabaseChanged, useSessions, useSettings } from '@/src/hooks';
+import {
+  backupAndShareDatabase,
+  clearCacheFiles,
+  formatBytes,
+  getStorageUsage,
+} from '@/src/services';
 import { CountingDirection } from '@/src/types';
 
 export default function SettingsScreen() {
-  const [debounce, setDebounce] = useState(1.5);
-  const [confidence, setConfidence] = useState(75);
-  const [direction, setDirection] = useState<CountingDirection>('bidirectional');
-  const [keepAwake, setKeepAwake] = useState(true);
-  const [lowPower, setLowPower] = useState(true);
-  const [thermalSafe, setThermalSafe] = useState(true);
-  const [cloudSync, setCloudSync] = useState(false);
-  const [endpoint, setEndpoint] = useState('https://api.traffic-count.local');
+  const { settings, updateSettings } = useSettings();
+  const { sessions } = useSessions();
   const [clearCacheVisible, setClearCacheVisible] = useState(false);
+  const [storageTick, setStorageTick] = useState(0);
+
+  const storage = getStorageUsage();
+  void storageTick;
+
+  const debounce = settings.debounceWindow;
+  const confidence = settings.confidenceThreshold;
+  const direction = settings.defaultDirection;
+  const keepAwake = settings.keepScreenAwake;
+  const lowPower = settings.lowPowerViewfinder;
+  const thermalSafe = settings.thermalSafeMode;
+  const cloudSync = settings.cloudSyncEnabled;
+  const endpoint = settings.remoteEndpoint ?? 'https://api.traffic-count.local';
+
+  const handleBackupDb = async () => {
+    try {
+      const res = await backupAndShareDatabase();
+      if (!res.shared) {
+        Alert.alert('Backup Created', `Database copied to ${res.uri}`);
+      }
+    } catch (err) {
+      Alert.alert('Backup Error', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    try {
+      const res = await seedDemoData();
+      notifyDatabaseChanged();
+      setStorageTick((t) => t + 1);
+      Alert.alert(
+        'Demo Data Loaded',
+        `Added ${res.sessionsAdded} sessions, ${res.eventsAdded.toLocaleString()} events, and ${res.reportsAdded} reports.`
+      );
+    } catch (err) {
+      Alert.alert('Seed Error', String(err));
+    }
+  };
+
+  const handleClearAllDb = () => {
+    Alert.alert(
+      'Clear All SQLite Records?',
+      'This will delete all stored sessions, count events, and report records.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: async () => {
+            await clearAllDatabaseData();
+            notifyDatabaseChanged();
+            setStorageTick((t) => t + 1);
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <View style={styles.screen}>
@@ -67,13 +126,21 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.stepper}>
               <Pressable
-                onPress={() => setDebounce((d) => Math.max(0.5, +(d - 0.5).toFixed(1)))}
+                onPress={() =>
+                  updateSettings({
+                    debounceWindow: Math.max(0.5, +(debounce - 0.5).toFixed(1)),
+                  })
+                }
                 style={styles.stepBtn}>
                 <Text style={styles.stepText}>-</Text>
               </Pressable>
               <Text style={styles.stepVal}>{debounce.toFixed(1)}s</Text>
               <Pressable
-                onPress={() => setDebounce((d) => Math.min(3.0, +(d + 0.5).toFixed(1)))}
+                onPress={() =>
+                  updateSettings({
+                    debounceWindow: Math.min(3.0, +(debounce + 0.5).toFixed(1)),
+                  })
+                }
                 style={styles.stepBtn}>
                 <Text style={styles.stepText}>+</Text>
               </Pressable>
@@ -88,7 +155,7 @@ export default function SettingsScreen() {
                 return (
                   <Pressable
                     key={dir}
-                    onPress={() => setDirection(dir)}
+                    onPress={() => updateSettings({ defaultDirection: dir })}
                     style={[styles.dirBtn, active && styles.dirBtnActive]}>
                     <Text
                       style={[
@@ -112,13 +179,21 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.stepper}>
               <Pressable
-                onPress={() => setConfidence((c) => Math.max(50, c - 5))}
+                onPress={() =>
+                  updateSettings({
+                    confidenceThreshold: Math.max(50, confidence - 5),
+                  })
+                }
                 style={styles.stepBtn}>
                 <Text style={styles.stepText}>-</Text>
               </Pressable>
               <Badge label={`${confidence}%`} variant="car" />
               <Pressable
-                onPress={() => setConfidence((c) => Math.min(95, c + 5))}
+                onPress={() =>
+                  updateSettings({
+                    confidenceThreshold: Math.min(95, confidence + 5),
+                  })
+                }
                 style={styles.stepBtn}>
                 <Text style={styles.stepText}>+</Text>
               </Pressable>
@@ -134,14 +209,14 @@ export default function SettingsScreen() {
             title="Keep Screen Active"
             subtitle="Maintain wake lock during active count sessions"
             value={keepAwake}
-            onValueChange={setKeepAwake}
+            onValueChange={(val) => updateSettings({ keepScreenAwake: val })}
           />
           <ToggleRow
             icon="battery-heart-outline"
             title="Low Power Viewfinder"
             subtitle="Dim OLED array after 60s of field inactivity"
             value={lowPower}
-            onValueChange={setLowPower}
+            onValueChange={(val) => updateSettings({ lowPowerViewfinder: val })}
           />
           <View style={styles.selectBox}>
             <MaterialCommunityIcons
@@ -157,7 +232,7 @@ export default function SettingsScreen() {
             title="Thermal Safe Mode"
             subtitle="Halt background pipeline when sensor exceeds 42°C"
             value={thermalSafe}
-            onValueChange={setThermalSafe}
+            onValueChange={(val) => updateSettings({ thermalSafeMode: val })}
           />
         </Card>
 
@@ -177,23 +252,18 @@ export default function SettingsScreen() {
 
           <View style={styles.storageGrid}>
             <View style={styles.storageBox}>
-              <Text style={styles.storageVal}>18.4 MB</Text>
-              <Text style={styles.storageSub}>14 Local Sessions</Text>
+              <Text style={styles.storageVal}>{storage.dbFormatted}</Text>
+              <Text style={styles.storageSub}>{sessions.length} Local Sessions</Text>
             </View>
             <View style={styles.storageBox}>
-              <Text style={styles.storageVal}>3.6 GB</Text>
-              <Text style={styles.storageSub}>2 Video Recordings</Text>
+              <Text style={styles.storageVal}>{storage.cacheFormatted}</Text>
+              <Text style={styles.storageSub}>Cached App Files</Text>
             </View>
           </View>
 
           <Button
             title="Backup SQLite Database"
-            onPress={() =>
-              Alert.alert(
-                'Phase 1 UI Preview',
-                'SQLite database backup will be implemented in Phase 2.'
-              )
-            }
+            onPress={handleBackupDb}
             leftIcon={
               <MaterialCommunityIcons
                 name="database-export"
@@ -203,9 +273,33 @@ export default function SettingsScreen() {
             }
           />
           <Button
-            title="Clear Cached Video Files (Free 3.6 GB)"
-            variant="danger"
+            title="Load Demo Data (Sample Records)"
+            variant="subtle"
+            onPress={handleSeedDemo}
+            leftIcon={
+              <MaterialCommunityIcons
+                name="database-plus-outline"
+                size={18}
+                color={Colors.textPrimary}
+              />
+            }
+          />
+          <Button
+            title={`Clear Cached Files (${storage.cacheFormatted})`}
+            variant="outline"
             onPress={() => setClearCacheVisible(true)}
+            leftIcon={
+              <MaterialCommunityIcons
+                name="broom"
+                size={18}
+                color={Colors.textPrimary}
+              />
+            }
+          />
+          <Button
+            title="Reset All SQLite Records"
+            variant="danger"
+            onPress={handleClearAllDb}
             leftIcon={
               <MaterialCommunityIcons
                 name="trash-can-outline"
@@ -226,13 +320,13 @@ export default function SettingsScreen() {
             title="Cloud Telemetry Sync"
             subtitle="Field data remains local until manual sync"
             value={cloudSync}
-            onValueChange={setCloudSync}
+            onValueChange={(val) => updateSettings({ cloudSyncEnabled: val })}
           />
           <Text style={styles.fieldTitle}>Remote Inference Endpoint</Text>
           <View style={styles.endpointRow}>
             <TextInput
               value={endpoint}
-              onChangeText={setEndpoint}
+              onChangeText={(val) => updateSettings({ remoteEndpoint: val })}
               style={styles.endpointInput}
               autoCapitalize="none"
             />
@@ -255,12 +349,12 @@ export default function SettingsScreen() {
           <View style={styles.rowBetween}>
             <View>
               <Text style={styles.fieldTitle}>Traffic Count Mobile</Text>
-              <Text style={styles.fieldSub}>v1.0.0-build.402</Text>
+              <Text style={styles.fieldSub}>v1.0.0-phase2</Text>
             </View>
-            <Badge label="Phase 1 UI" variant="success" />
+            <Badge label="Phase 2 SQLite" variant="success" />
           </View>
           <View style={styles.stackPills}>
-            {['Expo', 'React Native', 'TypeScript', 'SQLite (Phase 2)'].map(
+            {['Expo', 'React Native', 'TypeScript', 'expo-sqlite', 'CSV Export'].map(
               (item) => (
                 <Badge key={item} label={item} variant="subtle" />
               )
@@ -271,13 +365,15 @@ export default function SettingsScreen() {
 
       <ConfirmModal
         visible={clearCacheVisible}
-        title="Clear Cached Video Files?"
-        message="This will remove temporary video files (3.6 GB). Your SQLite session records and count events will NOT be deleted."
+        title="Clear Cached Files?"
+        message="This will remove temporary cached files. Your SQLite session records and count events will NOT be deleted."
         confirmLabel="Clear Cache"
         destructive
         onConfirm={() => {
           setClearCacheVisible(false);
-          Alert.alert('Cache Cleared', 'Simulated cache cleanup complete.');
+          const freed = clearCacheFiles();
+          setStorageTick((t) => t + 1);
+          Alert.alert('Cache Cleared', `Freed ${formatBytes(freed)} of cached data.`);
         }}
         onCancel={() => setClearCacheVisible(false)}
       />

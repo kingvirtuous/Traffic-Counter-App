@@ -18,23 +18,69 @@ import {
   OfflineBanner,
 } from '@/src/components';
 import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
-import {
-  SAMPLE_ANALYTICS,
-  SAMPLE_COMMUTE_CURVE,
-  SAMPLE_CORRIDORS,
-  SAMPLE_VEHICLE_SPLIT,
-} from '@/src/data/sampleData';
+import { notifyDatabaseChanged, useAnalytics } from '@/src/hooks';
+import { generateAndSaveReport } from '@/src/services';
 import { DateRange } from '@/src/types';
 
 const DATE_RANGES: { key: DateRange; label: string }[] = [
   { key: '7d', label: '7D' },
   { key: '30d', label: '30D' },
   { key: '90d', label: '90D' },
-  { key: 'custom', label: 'Custom' },
+  { key: 'custom', label: 'All' },
 ];
 
 export default function AnalyticsScreen() {
   const [range, setRange] = useState<DateRange>('7d');
+  const { analytics } = useAnalytics(range);
+
+  const summary = analytics?.summary ?? {
+    averageDailyTraffic: 0,
+    totalVolume: 0,
+    activeStations: 0,
+    peakLoad: 0,
+    peakLoadDate: '--',
+    trendPercentage: 0,
+    dateRange: range,
+  };
+  const vehicleSplit = analytics?.vehicleSplit ?? [
+    { category: 'car', count: 0, percentage: 0 },
+    { category: 'motorcycle', count: 0, percentage: 0 },
+    { category: 'truck', count: 0, percentage: 0 },
+    { category: 'bus', count: 0, percentage: 0 },
+  ];
+  const commuteCurve = analytics?.commuteCurve ?? {
+    amPeak: { time: '--:--', volume: 0 },
+    pmPeak: { time: '--:--', volume: 0 },
+    hourlyData: [],
+  };
+  const corridors = analytics?.corridors ?? [];
+  const totalHours = analytics?.totalHours ?? 0;
+  const syncedCount = analytics?.syncedCount ?? 0;
+
+  const handleExportStudy = async () => {
+    try {
+      const res = await generateAndSaveReport({
+        mode: 'multi',
+        format: 'summary_matrix',
+        inclusions: {
+          rawTimestamps: false,
+          directionalMatrix: true,
+          hourlyAggregates: true,
+          telemetryHash: true,
+        },
+        share: true,
+      });
+      notifyDatabaseChanged();
+      if (!res.shared) {
+        Alert.alert('Study Exported', `Saved ${res.report.filename} to device storage.`);
+      }
+    } catch (err) {
+      Alert.alert(
+        'Cannot Export Study',
+        err instanceof Error ? err.message : 'No sessions found to export.'
+      );
+    }
+  };
 
   return (
     <View style={styles.screen}>
@@ -58,11 +104,17 @@ export default function AnalyticsScreen() {
               color={Colors.primaryDark}
             />
             <Text style={styles.rangeDropdownText}>
-              Past 7 Days (Nov 15 – Nov 21)
+              {range === '7d'
+                ? 'Past 7 Days'
+                : range === '30d'
+                  ? 'Past 30 Days'
+                  : range === '90d'
+                    ? 'Past 90 Days'
+                    : 'All Time'}
             </Text>
           </View>
           <Badge
-            label="6 Synced"
+            label={`${syncedCount} Synced`}
             variant="success"
             dotColor={Colors.statusSuccess}
           />
@@ -98,49 +150,49 @@ export default function AnalyticsScreen() {
           </View>
         </View>
 
-        <OfflineBanner showSampleTag />
+        <OfflineBanner />
 
         {/* ADT Hero Card */}
         <Card style={styles.adtCard}>
           <View style={styles.adtTop}>
             <Text style={styles.adtLabel}>AVERAGE DAILY TRAFFIC (ADT)</Text>
             <Badge
-              label={`+${SAMPLE_ANALYTICS.trendPercentage}%`}
+              label={`+${summary.trendPercentage}%`}
               variant="success"
             />
           </View>
           <View style={styles.adtValueRow}>
             <Text style={styles.adtValue}>
-              {SAMPLE_ANALYTICS.averageDailyTraffic.toLocaleString()}
+              {summary.averageDailyTraffic.toLocaleString()}
             </Text>
             <Text style={styles.adtUnit}>veh / day</Text>
           </View>
           <Text style={styles.adtSub}>
-            Calculated across 168 aggregate survey hours
+            Calculated across {totalHours} aggregate survey hours
           </Text>
 
           <View style={styles.adtGrid}>
             <View style={styles.adtMiniBox}>
               <Text style={styles.adtMiniLabel}>TOTAL VOLUME</Text>
               <Text style={styles.adtMiniVal}>
-                {SAMPLE_ANALYTICS.totalVolume.toLocaleString()}
+                {summary.totalVolume.toLocaleString()}
               </Text>
               <Text style={styles.adtMiniSub}>Vehicles verified</Text>
             </View>
             <View style={styles.adtMiniBox}>
               <Text style={styles.adtMiniLabel}>FOOTPRINT</Text>
               <Text style={styles.adtMiniVal}>
-                {SAMPLE_ANALYTICS.activeStations}
+                {summary.activeStations}
               </Text>
               <Text style={styles.adtMiniSub}>Active stations</Text>
             </View>
             <View style={styles.adtMiniBox}>
               <Text style={styles.adtMiniLabel}>PEAK LOAD</Text>
               <Text style={[styles.adtMiniVal, { color: Colors.primaryDark }]}>
-                {SAMPLE_ANALYTICS.peakLoad.toLocaleString()}
+                {summary.peakLoad.toLocaleString()}
               </Text>
               <Text style={styles.adtMiniSub}>
-                veh/hr ({SAMPLE_ANALYTICS.peakLoadDate})
+                veh/hr ({summary.peakLoadDate})
               </Text>
             </View>
           </View>
@@ -155,8 +207,8 @@ export default function AnalyticsScreen() {
             </Text>
           </View>
           <ModalSplitDonutChart
-            data={SAMPLE_VEHICLE_SPLIT}
-            totalFleet={SAMPLE_ANALYTICS.totalVolume}
+            data={vehicleSplit}
+            totalFleet={summary.totalVolume}
           />
         </Card>
 
@@ -174,24 +226,26 @@ export default function AnalyticsScreen() {
             <View style={styles.peakBox}>
               <Text style={styles.peakBoxLabel}>AM SURGE PEAK</Text>
               <Text style={styles.peakBoxVal}>
-                {SAMPLE_COMMUTE_CURVE.amPeak.time}{' '}
+                {commuteCurve.amPeak.time}{' '}
                 <Text style={{ color: Colors.primaryDark }}>
-                  {SAMPLE_COMMUTE_CURVE.amPeak.volume.toLocaleString()} v/h
+                  {commuteCurve.amPeak.volume.toLocaleString()} v/h
                 </Text>
               </Text>
             </View>
             <View style={styles.peakBox}>
               <Text style={styles.peakBoxLabel}>PM COMMUTE PEAK</Text>
               <Text style={styles.peakBoxVal}>
-                {SAMPLE_COMMUTE_CURVE.pmPeak.time}{' '}
+                {commuteCurve.pmPeak.time}{' '}
                 <Text style={{ color: Colors.primaryDark }}>
-                  {SAMPLE_COMMUTE_CURVE.pmPeak.volume.toLocaleString()} v/h
+                  {commuteCurve.pmPeak.volume.toLocaleString()} v/h
                 </Text>
               </Text>
             </View>
           </View>
 
-          <CommuteCurveChart data={SAMPLE_COMMUTE_CURVE.hourlyData} />
+          {commuteCurve.hourlyData.length > 0 ? (
+            <CommuteCurveChart data={commuteCurve.hourlyData} />
+          ) : null}
         </Card>
 
         {/* Corridor Traffic Share Ranking */}
@@ -199,57 +253,58 @@ export default function AnalyticsScreen() {
           <View>
             <Text style={styles.cardTitle}>Corridor Traffic Share</Text>
             <Text style={styles.cardSub}>
-              Station Volume Ranking (Past 7 Days)
+              Station Volume Ranking
             </Text>
           </View>
 
-          <View style={styles.corridorList}>
-            {SAMPLE_CORRIDORS.map((corridor) => (
-              <View key={corridor.rank} style={styles.corridorItem}>
-                <View style={styles.rankBadge}>
-                  <Text style={styles.rankText}>{corridor.rank}</Text>
-                </View>
-                <View style={styles.corridorInfo}>
-                  <View style={styles.corridorTop}>
-                    <Text style={styles.corridorName} numberOfLines={1}>
-                      {corridor.stationName}
-                    </Text>
-                    <Text style={styles.corridorVol}>
-                      {corridor.totalVehicles.toLocaleString()} veh
-                    </Text>
+          {corridors.length > 0 ? (
+            <View style={styles.corridorList}>
+              {corridors.map((corridor) => (
+                <View key={corridor.rank} style={styles.corridorItem}>
+                  <View style={styles.rankBadge}>
+                    <Text style={styles.rankText}>{corridor.rank}</Text>
                   </View>
-                  <View style={styles.corridorBottom}>
-                    <Text style={styles.corridorType}>
-                      {corridor.stationType}
-                    </Text>
-                    <View style={styles.corridorPctPill}>
-                      <Text style={styles.corridorPctText}>
-                        {corridor.percentage.toFixed(1)}%
+                  <View style={styles.corridorInfo}>
+                    <View style={styles.corridorTop}>
+                      <Text style={styles.corridorName} numberOfLines={1}>
+                        {corridor.stationName}
+                      </Text>
+                      <Text style={styles.corridorVol}>
+                        {corridor.totalVehicles.toLocaleString()} veh
                       </Text>
                     </View>
-                  </View>
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        { width: `${corridor.percentage}%` },
-                      ]}
-                    />
+                    <View style={styles.corridorBottom}>
+                      <Text style={styles.corridorType}>
+                        {corridor.stationType}
+                      </Text>
+                      <View style={styles.corridorPctPill}>
+                        <Text style={styles.corridorPctText}>
+                          {corridor.percentage.toFixed(1)}%
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.progressTrack}>
+                      <View
+                        style={[
+                          styles.progressFill,
+                          { width: `${corridor.percentage}%` },
+                        ]}
+                      />
+                    </View>
                   </View>
                 </View>
-              </View>
-            ))}
-          </View>
+              ))}
+            </View>
+          ) : (
+            <Text style={{ ...Typography.bodySm, color: Colors.textMuted }}>
+              No station volume data in this date range yet.
+            </Text>
+          )}
         </Card>
 
         <Button
-          title="Export Transportation Study (CSV / PDF)"
-          onPress={() =>
-            Alert.alert(
-              'Phase 1 UI Preview',
-              'Multi-station study export will generate real SQLite aggregates in Phase 2.'
-            )
-          }
+          title="Export Transportation Study (CSV)"
+          onPress={handleExportStudy}
           leftIcon={
             <MaterialCommunityIcons
               name="download"

@@ -17,8 +17,11 @@ import {
   ConfirmModal,
   OfflineBanner,
 } from '@/src/components';
-import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
+import { BorderRadius, Colors, Spacing, Typography, VehicleCategory } from '@/src/constants';
+import { createSession, insertCountEvent } from '@/src/database';
 import { SAMPLE_VIDEO_METADATA } from '@/src/data/sampleData';
+import { notifyDatabaseChanged } from '@/src/hooks';
+import { completeSession } from '@/src/services';
 import { CountingDirection } from '@/src/types';
 
 type JobState = 'waiting' | 'processing' | 'completed' | 'failed';
@@ -27,11 +30,60 @@ export default function VideoCountingScreen() {
   const router = useRouter();
   const [hasFile, setHasFile] = useState(true);
   const [direction, setDirection] = useState<CountingDirection>('bidirectional');
-  const [jobState, setJobState] = useState<JobState>('processing');
+  const [jobState, setJobState] = useState<JobState>('waiting');
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
+  const [tally, setTally] = useState({ cars: 0, motorcycles: 0, buses: 0, trucks: 0, total: 0 });
 
   const progress =
     jobState === 'completed' ? 100 : jobState === 'processing' ? 64 : 0;
+
+  const handleRunSimulatedImport = async () => {
+    setJobState('processing');
+    try {
+      const session = await createSession({
+        stationId: 'ST-402',
+        locationName: `Video Import - ${SAMPLE_VIDEO_METADATA.filename}`,
+        corridor: 'Recorded Video Pipeline',
+        source: 'video_import',
+        direction,
+        status: 'in_progress',
+        notes: 'Simulated batch import (Phase 2 SQLite test)',
+      });
+      setCreatedSessionId(session.id);
+
+      const batch: { cat: VehicleCategory; count: number }[] = [
+        { cat: 'car', count: 45 },
+        { cat: 'motorcycle', count: 18 },
+        { cat: 'bus', count: 3 },
+        { cat: 'truck', count: 8 },
+      ];
+      let trackId = 500;
+      for (const item of batch) {
+        for (let i = 0; i < item.count; i++) {
+          trackId += 1;
+          await insertCountEvent(
+            {
+              sessionId: session.id,
+              trackingId: trackId,
+              vehicleCategory: item.cat,
+              confidence: 94.5,
+              direction: trackId % 2 === 0 ? 'inbound' : 'outbound',
+            },
+            0
+          );
+        }
+      }
+
+      await completeSession(session.id, 3600);
+      notifyDatabaseChanged();
+      setTally({ cars: 45, motorcycles: 18, buses: 3, trucks: 8, total: 74 });
+      setJobState('completed');
+    } catch (err) {
+      Alert.alert('Import Error', String(err));
+      setJobState('failed');
+    }
+  };
 
   return (
     <View style={styles.screen}>
@@ -46,7 +98,7 @@ export default function VideoCountingScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}>
-        <OfflineBanner showSampleTag />
+        <OfflineBanner />
 
         {/* File Preview / Dropzone */}
         {hasFile ? (
@@ -278,21 +330,47 @@ export default function VideoCountingScreen() {
                 <Text style={styles.cardTitle}>Detected Inventory</Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={styles.totalTally}>742</Text>
+                <Text style={styles.totalTally}>{tally.total}</Text>
                 <Text style={styles.cardSub}>Total Units</Text>
               </View>
             </View>
 
             <View style={styles.tallyGrid}>
-              <TallyRow icon="car" label="Cars" count={450} pct="60.6%" color={Colors.vehicleCar} />
-              <TallyRow icon="motorbike" label="Bikes" count={180} pct="24.2%" color={Colors.vehicleMoto} />
-              <TallyRow icon="bus" label="Buses" count={28} pct="3.8%" color={Colors.vehicleBus} />
-              <TallyRow icon="truck" label="Trucks" count={84} pct="11.4%" color={Colors.vehicleTruck} />
+              <TallyRow
+                icon="car"
+                label="Cars"
+                count={tally.cars}
+                pct={tally.total > 0 ? `${((tally.cars / tally.total) * 100).toFixed(1)}%` : '0%'}
+                color={Colors.vehicleCar}
+              />
+              <TallyRow
+                icon="motorbike"
+                label="Bikes"
+                count={tally.motorcycles}
+                pct={tally.total > 0 ? `${((tally.motorcycles / tally.total) * 100).toFixed(1)}%` : '0%'}
+                color={Colors.vehicleMoto}
+              />
+              <TallyRow
+                icon="bus"
+                label="Buses"
+                count={tally.buses}
+                pct={tally.total > 0 ? `${((tally.buses / tally.total) * 100).toFixed(1)}%` : '0%'}
+                color={Colors.vehicleBus}
+              />
+              <TallyRow
+                icon="truck"
+                label="Trucks"
+                count={tally.trucks}
+                pct={tally.total > 0 ? `${((tally.trucks / tally.total) * 100).toFixed(1)}%` : '0%'}
+                color={Colors.vehicleTruck}
+              />
             </View>
 
             <View style={styles.commitRow}>
-              <Text style={styles.commitText}>Live SQLite commit: ID #9842</Text>
-              <Text style={styles.syncOk}>Sync: OK</Text>
+              <Text style={styles.commitText}>
+                {createdSessionId ? `SQLite Session: ${createdSessionId}` : 'Ready to commit to SQLite'}
+              </Text>
+              <Text style={styles.syncOk}>Local OK</Text>
             </View>
           </Card>
         ) : null}
@@ -303,13 +381,17 @@ export default function VideoCountingScreen() {
             {jobState === 'failed' ? (
               <Button
                 title="Retry Processing"
-                onPress={() => setJobState('processing')}
+                onPress={handleRunSimulatedImport}
                 style={{ flex: 1 }}
               />
             ) : jobState === 'completed' ? (
               <Button
                 title="View Completed Session"
-                onPress={() => router.push('/sessions/session-002')}
+                onPress={() =>
+                  createdSessionId
+                    ? router.replace(`/sessions/${createdSessionId}`)
+                    : router.push('/(tabs)/sessions')
+                }
                 style={{ flex: 1 }}
               />
             ) : (
@@ -322,16 +404,10 @@ export default function VideoCountingScreen() {
                 />
                 <Button
                   title={
-                    jobState === 'waiting' ? 'Start Processing' : 'In Background'
+                    jobState === 'waiting' ? 'Start Processing' : 'Processing...'
                   }
-                  onPress={() =>
-                    jobState === 'waiting'
-                      ? setJobState('processing')
-                      : Alert.alert(
-                          'Background Mode',
-                          'Video processing will continue in the background in Phase 3/4.'
-                        )
-                  }
+                  onPress={handleRunSimulatedImport}
+                  disabled={jobState === 'processing'}
                   style={{ flex: 1 }}
                 />
               </>
