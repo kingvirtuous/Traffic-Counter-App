@@ -1,8 +1,8 @@
 # Traffic Count — Project Handoff Document
 
-> **Last updated:** 2026-11-24  
-> **Project status:** ✅ **Phase 1 (UI Implementation) complete — awaiting user approval for Phase 2**  
-> **Current milestone:** All 8 screens, design system tokens, navigation, and sample data implemented in Expo + TypeScript  
+> **Last updated:** 2026-12-02  
+> **Project status:** ✅ **Phase 2 (Database & Reporting) complete — awaiting user approval for Phase 3**  
+> **Current milestone:** SQLite persistence (`expo-sqlite`), repositories, services, React hooks, CSV export (`expo-file-system` + `expo-sharing`), and all 8 screens wired to live SQLite data (`tsc --noEmit` passed with 0 errors)  
 
 ---
 
@@ -70,28 +70,24 @@ Traffic observers, transportation engineers, and researchers collecting vehicle 
 
 1. **Complete UI/UX designs created in Google Stitch** — 8 main screens designed with a unified design system
 2. **Design system established** — Colors, typography, spacing, component library, all documented
-3. **Design specifications documented** — See `designs/design.md` and `designs/traffic_count/DESIGN.md`
-4. **Screen mockup screenshots exported** — PNG screenshots for all 8 screens
-5. **HTML reference code exported** — Stitch-generated HTML for each screen (use as visual reference only, NOT for direct code copy)
-6. **Design handoff document created** — `DESIGN.md` at project root
+3. **Phase 1 (UI Implementation) complete** — All 8 screens, navigation, SVG charts, and components built in Expo + TypeScript
+4. **Phase 2 (Database & Reporting) complete**:
+   - SQLite database with migrations (`traffic_sessions`, `count_events`, `hourly_summaries`, `generated_reports`, `app_settings`, `schema_version`)
+   - Typed repositories with duplicate-suppression debounce logic (`trackingId` + debounce window)
+   - Services for sessions, analytics aggregation, FHWA/AASHTO CSV generation, and file sharing/backup
+   - React hooks (`useDatabase`, `useSessions`, `useSessionDetail`, `useDashboard`, `useAnalytics`, `useReports`, `useSettings`)
+   - All 8 screens updated to read/write real SQLite data, plus "Load Demo Data" seeder for testing
 
-### ❌ What Has NOT Been Done
+### ❌ What Has NOT Been Done (Planned for Phases 3–5)
 
-- ❌ Expo project NOT initialized
-- ❌ No application code written
-- ❌ No dependencies installed
-- ❌ No database implemented
-- ❌ No camera functionality implemented
-- ❌ No AI/ML detection implemented
-- ❌ No backend created
-- ❌ **User has NOT yet approved the designs** — approval is required before any coding
+- ❌ Live camera feed (`expo-camera`) & video file picker (`expo-document-picker`) (Phase 3)
+- ❌ Real-time AI vehicle detection, tracking & tripwire crossing (Phase 4)
+- ❌ Optional remote backend sync / processing (Phase 5)
 
 ### 🔲 What Needs to Happen Next
 
-1. **User reviews the 8 Stitch screen designs** (screenshots in `designs/` folder)
-2. **User provides feedback or requests revisions**
-3. **User gives explicit approval:** *"UI approved. Proceed with development."*
-4. **Only then:** Begin Phase 1 (UI Implementation)
+1. **User tests Phase 2 on Android emulator / Expo Go** (create manual session, tap counts, stop & save, check analytics, export & share CSV, restart app to verify persistence)
+2. **User approves Phase 2** before starting **Phase 3 (Camera & Video Input)**
 
 ---
 
