@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as DocumentPicker from 'expo-document-picker';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   AppHeader,
@@ -10,39 +12,97 @@ import {
   GlassBackground,
   GlassCard,
 } from '@/src/components';
-import { VehicleCategory } from '@/src/constants';
 import { createSession, insertCountEvent } from '@/src/database';
 import { SAMPLE_VIDEO_METADATA } from '@/src/data/sampleData';
-import { notifyDatabaseChanged } from '@/src/hooks';
-import { completeSession } from '@/src/services';
+import {
+  SimulatedDetectorStream,
+  TripwireDetector,
+  VehicleTracker,
+} from '@/src/engine';
+import { notifyDatabaseChanged, useSettings } from '@/src/hooks';
+import { completeSession, formatBytes } from '@/src/services';
 import { CountingDirection } from '@/src/types';
 
 type JobState = 'waiting' | 'processing' | 'completed' | 'failed';
 
+interface SelectedVideo {
+  name: string;
+  uri?: string;
+  sizeText: string;
+  isSample?: boolean;
+}
+
 export default function VideoCountScreen() {
   const router = useRouter();
-  const [hasFile, setHasFile] = useState(true);
+  const { settings } = useSettings();
+  const [selectedVideo, setSelectedVideo] = useState<SelectedVideo | null>(null);
   const [direction, setDirection] = useState<CountingDirection>('bidirectional');
   const [jobState, setJobState] = useState<JobState>('waiting');
+  const [progress, setProgress] = useState(0);
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
+  const cancelledRef = useRef(false);
+
   const [tally, setTally] = useState({
-    cars: 0,
-    motorcycles: 0,
-    buses: 0,
-    trucks: 0,
+    car: 0,
+    motorcycle: 0,
+    bus: 0,
+    truck: 0,
     total: 0,
   });
 
-  const progress =
-    jobState === 'completed' ? 100 : jobState === 'processing' ? 60 : 0;
+  const player = useVideoPlayer(selectedVideo?.uri ?? null, (p) => {
+    p.loop = true;
+  });
+
+  const handlePickVideo = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'video/*',
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      setSelectedVideo({
+        name: asset.name,
+        uri: asset.uri,
+        sizeText: asset.size ? formatBytes(asset.size) : 'Video file',
+        isSample: false,
+      });
+      setJobState('waiting');
+      setProgress(0);
+      setTally({ car: 0, motorcycle: 0, bus: 0, truck: 0, total: 0 });
+    } catch (err) {
+      Alert.alert('Could Not Open File Picker', String(err));
+    }
+  };
+
+  const handleLoadSample = () => {
+    setSelectedVideo({
+      name: SAMPLE_VIDEO_METADATA.filename,
+      sizeText: `${SAMPLE_VIDEO_METADATA.duration} • ${SAMPLE_VIDEO_METADATA.fileSize}`,
+      isSample: true,
+    });
+    setJobState('waiting');
+    setProgress(0);
+    setTally({ car: 0, motorcycle: 0, bus: 0, truck: 0, total: 0 });
+  };
 
   const handleRunVideoCount = async () => {
+    if (!selectedVideo) return;
+    cancelledRef.current = false;
     setJobState('processing');
+    setProgress(0);
+    setTally({ car: 0, motorcycle: 0, bus: 0, truck: 0, total: 0 });
+
     try {
       const session = await createSession({
         stationId: 'ST-402',
-        locationName: `Video: ${SAMPLE_VIDEO_METADATA.filename}`,
+        locationName: `Video: ${selectedVideo.name}`,
         corridor: 'Recorded Video',
         source: 'video_import',
         direction,
@@ -50,32 +110,56 @@ export default function VideoCountScreen() {
       });
       setCreatedSessionId(session.id);
 
-      const batch: { cat: VehicleCategory; count: number }[] = [
-        { cat: 'car', count: 45 },
-        { cat: 'motorcycle', count: 18 },
-        { cat: 'bus', count: 3 },
-        { cat: 'truck', count: 8 },
-      ];
-      let trackId = 500;
-      for (const item of batch) {
-        for (let i = 0; i < item.count; i++) {
-          trackId += 1;
-          await insertCountEvent(
+      const detector = new SimulatedDetectorStream();
+      const tracker = new VehicleTracker();
+      const tripwire = new TripwireDetector();
+      const totalFrames = 65;
+
+      for (let f = 1; f <= totalFrames; f++) {
+        if (cancelledRef.current) {
+          await completeSession(session.id, Math.max(60, f * 30));
+          notifyDatabaseChanged();
+          setJobState('waiting');
+          return;
+        }
+
+        const detections = detector.nextFrame();
+        const activeTracks = tracker.update(detections);
+        const crossings = tripwire.evaluate(activeTracks, tracker, {
+          lineY: 0.5,
+          directionMode: direction,
+          confidenceThreshold: settings.confidenceThreshold,
+          debounceSeconds: settings.debounceWindow,
+        });
+
+        for (const evt of crossings) {
+          const res = await insertCountEvent(
             {
               sessionId: session.id,
-              trackingId: trackId,
-              vehicleCategory: item.cat,
-              confidence: 95,
-              direction: trackId % 2 === 0 ? 'inbound' : 'outbound',
+              trackingId: evt.trackingId,
+              vehicleCategory: evt.category,
+              confidence: evt.confidence,
+              direction: evt.direction,
+              timestamp: evt.timestamp,
             },
-            0
+            settings.debounceWindow
           );
+          if (res.inserted) {
+            setTally((prev) => ({
+              ...prev,
+              [evt.category]: prev[evt.category] + 1,
+              total: prev.total + 1,
+            }));
+          }
         }
+
+        setProgress(Math.round((f / totalFrames) * 100));
+        await new Promise((r) => setTimeout(r, 60));
       }
 
       await completeSession(session.id, 3600);
       notifyDatabaseChanged();
-      setTally({ cars: 45, motorcycles: 18, buses: 3, trucks: 8, total: 74 });
+      setProgress(100);
       setJobState('completed');
     } catch (err) {
       Alert.alert('Error', String(err));
@@ -87,7 +171,7 @@ export default function VideoCountScreen() {
     <GlassBackground>
       <AppHeader
         title="Count from Video"
-        subtitle="Count vehicles from a recorded clip"
+        subtitle="Select a recorded clip"
         showBack
         showSettings={false}
       />
@@ -96,14 +180,24 @@ export default function VideoCountScreen() {
         className="flex-1"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 32 }}>
-        {/* Step 1: Video File */}
-        {hasFile ? (
+        {/* Step 1: Video File & Preview */}
+        {selectedVideo ? (
           <GlassCard>
+            {selectedVideo.uri ? (
+              <View className="mb-3 h-48 w-full overflow-hidden rounded-2xl bg-slate-900">
+                <VideoView
+                  player={player}
+                  style={{ width: '100%', height: '100%' }}
+                  nativeControls
+                />
+              </View>
+            ) : null}
+
             <View className="flex-row items-center gap-3">
-              <View className="h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/15">
+              <View className="h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15">
                 <MaterialCommunityIcons
                   name="filmstrip"
-                  size={28}
+                  size={24}
                   color="#4F46E5"
                 />
               </View>
@@ -111,45 +205,47 @@ export default function VideoCountScreen() {
                 <Text
                   className="text-sm font-bold text-slate-900"
                   numberOfLines={1}>
-                  {SAMPLE_VIDEO_METADATA.filename}
+                  {selectedVideo.name}
                 </Text>
                 <Text className="text-xs text-slate-500 mt-0.5">
-                  {SAMPLE_VIDEO_METADATA.duration} • {SAMPLE_VIDEO_METADATA.fileSize}
+                  {selectedVideo.sizeText}
+                  {selectedVideo.isSample ? ' • Sample Clip' : ''}
                 </Text>
               </View>
             </View>
+
             <Button
-              title="Change Video"
+              title="Choose Another Video"
               variant="subtle"
-              onPress={() => {
-                setHasFile(false);
-                setJobState('waiting');
-              }}
+              onPress={handlePickVideo}
+              disabled={jobState === 'processing'}
               className="mt-3"
             />
           </GlassCard>
         ) : (
           <GlassCard>
             <View className="items-center py-6 gap-2.5">
-              <MaterialCommunityIcons
-                name="video-plus-outline"
-                size={42}
-                color="#0284C7"
-              />
+              <View className="h-14 w-14 items-center justify-center rounded-3xl bg-sky-500/15">
+                <MaterialCommunityIcons
+                  name="video-plus-outline"
+                  size={30}
+                  color="#0284C7"
+                />
+              </View>
               <Text className="text-base font-bold text-slate-900">
                 Choose a Traffic Video
               </Text>
               <Text className="text-center text-xs text-slate-500 px-4">
-                Load a recorded MP4 or MOV clip to count passing vehicles.
+                Pick an MP4 or MOV video from your phone to count passing vehicles.
               </Text>
-              <Button
-                title="Load Sample Clip"
-                onPress={() => {
-                  setHasFile(true);
-                  setJobState('waiting');
-                }}
-                className="mt-2 px-6"
-              />
+              <View className="mt-2 w-full gap-2">
+                <Button title="Choose Video from Phone" onPress={handlePickVideo} />
+                <Button
+                  title="Use Sample Clip Instead"
+                  variant="glass"
+                  onPress={handleLoadSample}
+                />
+              </View>
             </View>
           </GlassCard>
         )}
@@ -171,6 +267,7 @@ export default function VideoCountScreen() {
               return (
                 <Pressable
                   key={item.key}
+                  disabled={jobState === 'processing'}
                   onPress={() => setDirection(item.key)}
                   className={`flex-1 items-center rounded-2xl py-2.5 border ${
                     active
@@ -190,20 +287,20 @@ export default function VideoCountScreen() {
         </GlassCard>
 
         {/* Step 3: Progress & Results */}
-        {hasFile ? (
+        {selectedVideo ? (
           <GlassCard>
             <View className="flex-row items-center justify-between mb-2">
               <Text className="text-base font-bold text-slate-900">
                 {jobState === 'completed'
                   ? 'Counting Complete'
                   : jobState === 'processing'
-                    ? 'Counting Vehicles...'
+                    ? `Counting Vehicles... ${progress}%`
                     : 'Ready to Start'}
               </Text>
               <Badge
                 label={
                   jobState === 'completed'
-                    ? 'Saved'
+                    ? `${tally.total} Counted`
                     : jobState === 'processing'
                       ? 'Working'
                       : 'Ready'
@@ -220,16 +317,16 @@ export default function VideoCountScreen() {
             </View>
 
             <View className="mt-3 flex-row justify-between rounded-2xl bg-white/60 border border-white/80 p-3">
-              <MiniTally label="Cars" count={tally.cars} />
-              <MiniTally label="Bikes" count={tally.motorcycles} />
-              <MiniTally label="Buses" count={tally.buses} />
-              <MiniTally label="Trucks" count={tally.trucks} />
+              <MiniTally label="Cars" count={tally.car} />
+              <MiniTally label="Bikes" count={tally.motorcycle} />
+              <MiniTally label="Buses" count={tally.bus} />
+              <MiniTally label="Trucks" count={tally.truck} />
             </View>
           </GlassCard>
         ) : null}
 
         {/* Actions */}
-        {hasFile ? (
+        {selectedVideo ? (
           jobState === 'completed' ? (
             <Button
               title="View Session Summary"
@@ -243,7 +340,7 @@ export default function VideoCountScreen() {
             <View className="flex-row gap-3">
               {jobState === 'processing' ? (
                 <Button
-                  title="Cancel"
+                  title="Stop"
                   variant="glass"
                   onPress={() => setCancelModalVisible(true)}
                   className="flex-1"
@@ -265,12 +362,12 @@ export default function VideoCountScreen() {
       <ConfirmModal
         visible={cancelModalVisible}
         title="Stop Video Counting?"
-        message="You can restart counting this video anytime."
-        confirmLabel="Stop"
+        message="Vehicles counted so far will be saved to your session."
+        confirmLabel="Stop & Save"
         destructive
         onConfirm={() => {
+          cancelledRef.current = true;
           setCancelModalVisible(false);
-          setJobState('waiting');
         }}
         onCancel={() => setCancelModalVisible(false)}
       />

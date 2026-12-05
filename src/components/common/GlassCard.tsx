@@ -28,6 +28,7 @@ export function GlassCard({
         <BlurView
           intensity={intensity}
           tint="light"
+          blurMethod="dimezisBlurViewSdk31Plus"
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         />
       ) : null}

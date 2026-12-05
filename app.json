@@ -36,7 +36,14 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-video",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Traffic Count to use your camera to watch and count passing vehicles."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
