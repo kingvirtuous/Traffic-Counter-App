@@ -1,40 +1,53 @@
 import React from 'react';
+import { Platform, StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Typography } from '@/src/constants';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
-export default function TabLayout() {
+export default function TabsLayout() {
   const insets = useSafeAreaInsets();
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.primaryDark,
-        tabBarInactiveTintColor: Colors.textMuted,
-        tabBarLabelStyle: {
-          ...Typography.labelMd,
-          fontSize: 11,
-          fontWeight: '600',
-        },
+        tabBarActiveTintColor: '#0284C7',
+        tabBarInactiveTintColor: '#64748B',
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.borders,
+          position: 'absolute',
+          backgroundColor:
+            Platform.OS === 'web'
+              ? 'rgba(255, 255, 255, 0.85)'
+              : 'rgba(255, 255, 255, 0.72)',
           borderTopWidth: 1,
-          height: 60 + insets.bottom,
-          paddingBottom: Math.max(insets.bottom, 6),
-          paddingTop: 6,
+          borderTopColor: 'rgba(255, 255, 255, 0.9)',
+          height: 62 + Math.max(insets.bottom, 6),
+          paddingBottom: Math.max(insets.bottom, 8),
+          paddingTop: 8,
+          elevation: 0,
+        },
+        tabBarBackground: () =>
+          Platform.OS !== 'web' ? (
+            <BlurView
+              intensity={65}
+              tint="light"
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null,
+        tabBarLabelStyle: {
+          fontFamily: 'Inter_600SemiBold',
+          fontSize: 11,
         },
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => (
+          title: 'Home',
+          tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons
-              name="view-dashboard-outline"
-              size={size}
+              name={focused ? 'home-variant' : 'home-variant-outline'}
+              size={24}
               color={color as string}
             />
           ),
@@ -43,11 +56,11 @@ export default function TabLayout() {
       <Tabs.Screen
         name="sessions"
         options={{
-          title: 'Sessions',
-          tabBarIcon: ({ color, size }) => (
+          title: 'History',
+          tabBarIcon: ({ color, focused }) => (
             <MaterialCommunityIcons
-              name="timer-outline"
-              size={size}
+              name={focused ? 'clock-time-four' : 'clock-time-four-outline'}
+              size={24}
               color={color as string}
             />
           ),
@@ -56,20 +69,11 @@ export default function TabLayout() {
       <Tabs.Screen
         name="analytics"
         options={{
-          title: 'Analytics',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="chart-bar" size={size} color={color as string} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="reports"
-        options={{
-          title: 'Reports',
-          tabBarIcon: ({ color, size }) => (
+          title: 'Insights',
+          tabBarIcon: ({ color }) => (
             <MaterialCommunityIcons
-              name="file-document-outline"
-              size={size}
+              name="chart-donut"
+              size={24}
               color={color as string}
             />
           ),

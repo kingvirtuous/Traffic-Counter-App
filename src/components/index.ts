@@ -3,6 +3,8 @@ export type { BadgeVariant } from './common/Badge';
 export { Button } from './common/Button';
 export type { ButtonVariant } from './common/Button';
 export { Card } from './common/Card';
+export { GlassBackground } from './common/GlassBackground';
+export { GlassCard } from './common/GlassCard';
 export { ConfirmModal } from './common/ConfirmModal';
 export { OfflineBanner } from './common/OfflineBanner';
 export { AppHeader } from './layout/AppHeader';

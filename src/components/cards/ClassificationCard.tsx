@@ -1,14 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import {
-  BorderRadius,
-  Colors,
-  Elevation,
-  Spacing,
-  Typography,
-  VehicleCategoryConfig,
-} from '@/src/constants';
+import { VehicleCategoryConfig } from '@/src/constants';
+import { GlassCard } from '../common/GlassCard';
 
 interface ClassificationCardProps {
   config: VehicleCategoryConfig;
@@ -24,83 +18,32 @@ export function ClassificationCard({
   onPress,
 }: ClassificationCardProps) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        pressed && onPress && styles.pressed,
-      ]}>
-      <View style={styles.topRow}>
-        <View style={[styles.iconWrap, { backgroundColor: config.tintColor }]}>
-          <MaterialCommunityIcons
-            name={config.icon as keyof typeof MaterialCommunityIcons.glyphMap}
-            size={20}
-            color={config.color}
-          />
-        </View>
-        <View style={[styles.pctPill, { backgroundColor: config.tintColor }]}>
-          <Text style={[styles.pctText, { color: config.color }]}>
-            {percentage.toFixed(1)}%
+    <Pressable onPress={onPress} className="flex-1 active:scale-[0.98]">
+      <GlassCard className="flex-1">
+        <View className="flex-row items-center justify-between">
+          <View
+            className="h-9 w-9 items-center justify-center rounded-2xl"
+            style={{ backgroundColor: config.tintColor }}>
+            <MaterialCommunityIcons
+              name={config.icon as keyof typeof MaterialCommunityIcons.glyphMap}
+              size={20}
+              color={config.color}
+            />
+          </View>
+          <Text
+            className="text-xs font-bold"
+            style={{ color: config.color }}>
+            {percentage.toFixed(0)}%
           </Text>
         </View>
-      </View>
-      <View style={styles.bottom}>
-        <Text style={styles.label} numberOfLines={1}>
+
+        <Text className="mt-3 text-2xl font-bold text-slate-900">
+          {count.toLocaleString()}
+        </Text>
+        <Text className="text-xs font-medium text-slate-500" numberOfLines={1}>
           {config.label}
         </Text>
-        <Text style={styles.count}>{count.toLocaleString()}</Text>
-      </View>
+      </GlassCard>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    flex: 1,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Colors.borders,
-    justifyContent: 'space-between',
-    gap: 12,
-    ...Elevation.level1,
-  },
-  pressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.98 }],
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pctPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  pctText: {
-    ...Typography.labelMd,
-    fontWeight: '700',
-  },
-  bottom: {
-    gap: 2,
-  },
-  label: {
-    ...Typography.bodySm,
-    color: Colors.textSecondary,
-  },
-  count: {
-    ...Typography.counterMd,
-    color: Colors.textPrimary,
-    fontWeight: '700',
-  },
-});

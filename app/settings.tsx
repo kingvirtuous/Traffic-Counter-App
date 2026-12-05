@@ -1,383 +1,197 @@
 import React, { useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   AppHeader,
-  Badge,
   Button,
-  Card,
   ConfirmModal,
+  GlassBackground,
+  GlassCard,
 } from '@/src/components';
-import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
 import { clearAllDatabaseData, seedDemoData } from '@/src/database';
 import { notifyDatabaseChanged, useSessions, useSettings } from '@/src/hooks';
-import {
-  backupAndShareDatabase,
-  clearCacheFiles,
-  formatBytes,
-  getStorageUsage,
-} from '@/src/services';
+import { backupAndShareDatabase } from '@/src/services';
 import { CountingDirection } from '@/src/types';
 
-export default function SettingsScreen() {
+export default function PreferencesScreen() {
   const { settings, updateSettings } = useSettings();
   const { sessions } = useSessions();
-  const [clearCacheVisible, setClearCacheVisible] = useState(false);
-  const [storageTick, setStorageTick] = useState(0);
+  const [clearVisible, setClearVisible] = useState(false);
 
-  const storage = getStorageUsage();
-  void storageTick;
-
-  const debounce = settings.debounceWindow;
-  const confidence = settings.confidenceThreshold;
-  const direction = settings.defaultDirection;
-  const keepAwake = settings.keepScreenAwake;
-  const lowPower = settings.lowPowerViewfinder;
-  const thermalSafe = settings.thermalSafeMode;
-  const cloudSync = settings.cloudSyncEnabled;
-  const endpoint = settings.remoteEndpoint ?? 'https://api.traffic-count.local';
-
-  const handleBackupDb = async () => {
+  const handleBackup = async () => {
     try {
       const res = await backupAndShareDatabase();
       if (!res.shared) {
-        Alert.alert('Backup Created', `Database copied to ${res.uri}`);
+        Alert.alert('Backup Saved', `Saved backup to ${res.uri}`);
       }
     } catch (err) {
       Alert.alert('Backup Error', err instanceof Error ? err.message : String(err));
     }
   };
 
-  const handleSeedDemo = async () => {
+  const handleLoadSample = async () => {
     try {
       const res = await seedDemoData();
       notifyDatabaseChanged();
-      setStorageTick((t) => t + 1);
       Alert.alert(
-        'Demo Data Loaded',
-        `Added ${res.sessionsAdded} sessions, ${res.eventsAdded.toLocaleString()} events, and ${res.reportsAdded} reports.`
+        'Sample Data Added',
+        `Added ${res.sessionsAdded} sample sessions to your history.`
       );
     } catch (err) {
-      Alert.alert('Seed Error', String(err));
+      Alert.alert('Error', String(err));
     }
   };
 
-  const handleClearAllDb = () => {
-    Alert.alert(
-      'Clear All SQLite Records?',
-      'This will delete all stored sessions, count events, and report records.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear All',
-          style: 'destructive',
-          onPress: async () => {
-            await clearAllDatabaseData();
-            notifyDatabaseChanged();
-            setStorageTick((t) => t + 1);
-          },
-        },
-      ]
-    );
-  };
-
   return (
-    <View style={styles.screen}>
+    <GlassBackground>
       <AppHeader
-        title="Application Settings"
-        subtitle="System Parameters"
-        stationId="ST-402"
+        title="Preferences"
+        subtitle="Customize your counting setup"
         showBack
+        showSettings={false}
       />
 
       <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}>
-        {/* Field Survey Preferences */}
-        <Text style={styles.sectionHeader}>FIELD SURVEY PREFERENCES</Text>
-        <Card style={styles.card}>
-          <Text style={styles.fieldTitle}>Default Observation Window</Text>
-          <View style={styles.selectBox}>
-            <MaterialCommunityIcons
-              name="clock-outline"
-              size={18}
-              color={Colors.textSecondary}
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 32 }}>
+        {/* Counting Preferences */}
+        <GlassCard>
+          <Text className="text-base font-bold text-slate-900 mb-3">
+            Counting Defaults
+          </Text>
+
+          <Text className="text-xs font-semibold text-slate-500 mb-2">
+            Default Traffic Direction
+          </Text>
+          <View className="flex-row gap-2 mb-4">
+            {(
+              [
+                { key: 'inbound', label: 'Inbound' },
+                { key: 'outbound', label: 'Outbound' },
+                { key: 'bidirectional', label: 'Two-Way' },
+              ] as { key: CountingDirection; label: string }[]
+            ).map((dir) => {
+              const active = settings.defaultDirection === dir.key;
+              return (
+                <Pressable
+                  key={dir.key}
+                  onPress={() => updateSettings({ defaultDirection: dir.key })}
+                  className={`flex-1 items-center rounded-2xl py-2.5 border ${
+                    active
+                      ? 'bg-sky-600 border-sky-500'
+                      : 'bg-white/60 border-white/80'
+                  }`}>
+                  <Text
+                    className={`text-xs font-semibold ${
+                      active ? 'text-white' : 'text-slate-700'
+                    }`}>
+                    {dir.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View className="gap-3">
+            <ToggleRow
+              icon="cellphone"
+              title="Keep Screen Awake"
+              subtitle="Prevent screen from sleeping while counting"
+              value={settings.keepScreenAwake}
+              onValueChange={(val) => updateSettings({ keepScreenAwake: val })}
             />
-            <Text style={styles.selectText}>07:00 AM - 19:00 PM (12 Hours)</Text>
-          </View>
-
-          <View style={styles.rowBetween}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.fieldTitle}>Tripwire Debounce</Text>
-              <Text style={styles.fieldSub}>
-                Prevents multi-counting slow-moving vehicles across virtual
-                tripwires.
-              </Text>
-            </View>
-            <View style={styles.stepper}>
-              <Pressable
-                onPress={() =>
-                  updateSettings({
-                    debounceWindow: Math.max(0.5, +(debounce - 0.5).toFixed(1)),
-                  })
-                }
-                style={styles.stepBtn}>
-                <Text style={styles.stepText}>-</Text>
-              </Pressable>
-              <Text style={styles.stepVal}>{debounce.toFixed(1)}s</Text>
-              <Pressable
-                onPress={() =>
-                  updateSettings({
-                    debounceWindow: Math.min(3.0, +(debounce + 0.5).toFixed(1)),
-                  })
-                }
-                style={styles.stepBtn}>
-                <Text style={styles.stepText}>+</Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <Text style={styles.fieldTitle}>Default Counting Vector</Text>
-          <View style={styles.dirRow}>
-            {(['inbound', 'outbound', 'bidirectional'] as CountingDirection[]).map(
-              (dir) => {
-                const active = direction === dir;
-                return (
-                  <Pressable
-                    key={dir}
-                    onPress={() => updateSettings({ defaultDirection: dir })}
-                    style={[styles.dirBtn, active && styles.dirBtnActive]}>
-                    <Text
-                      style={[
-                        styles.dirText,
-                        active && styles.dirTextActive,
-                      ]}>
-                      {dir.charAt(0).toUpperCase() + dir.slice(1)}
-                    </Text>
-                  </Pressable>
-                );
+            <ToggleRow
+              icon="battery-heart-outline"
+              title="Battery Saver Dimming"
+              subtitle="Dim brightness slightly during long counts"
+              value={settings.lowPowerViewfinder}
+              onValueChange={(val) =>
+                updateSettings({ lowPowerViewfinder: val })
               }
-            )}
-          </View>
-
-          <View style={styles.rowBetween}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.fieldTitle}>Inference Threshold</Text>
-              <Text style={styles.fieldSub}>
-                Bounding box validation cut-off
-              </Text>
-            </View>
-            <View style={styles.stepper}>
-              <Pressable
-                onPress={() =>
-                  updateSettings({
-                    confidenceThreshold: Math.max(50, confidence - 5),
-                  })
-                }
-                style={styles.stepBtn}>
-                <Text style={styles.stepText}>-</Text>
-              </Pressable>
-              <Badge label={`${confidence}%`} variant="car" />
-              <Pressable
-                onPress={() =>
-                  updateSettings({
-                    confidenceThreshold: Math.min(95, confidence + 5),
-                  })
-                }
-                style={styles.stepBtn}>
-                <Text style={styles.stepText}>+</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Card>
-
-        {/* Camera & Hardware Optimization */}
-        <Text style={styles.sectionHeader}>CAMERA & HARDWARE OPTIMIZATION</Text>
-        <Card style={styles.card}>
-          <ToggleRow
-            icon="cellphone"
-            title="Keep Screen Active"
-            subtitle="Maintain wake lock during active count sessions"
-            value={keepAwake}
-            onValueChange={(val) => updateSettings({ keepScreenAwake: val })}
-          />
-          <ToggleRow
-            icon="battery-heart-outline"
-            title="Low Power Viewfinder"
-            subtitle="Dim OLED array after 60s of field inactivity"
-            value={lowPower}
-            onValueChange={(val) => updateSettings({ lowPowerViewfinder: val })}
-          />
-          <View style={styles.selectBox}>
-            <MaterialCommunityIcons
-              name="video-outline"
-              size={18}
-              color={Colors.textSecondary}
             />
-            <Text style={styles.selectText}>1080p FHD @ 30 FPS</Text>
-            <Badge label="Recommended" variant="motorcycle" />
           </View>
-          <ToggleRow
-            icon="thermometer-alert"
-            title="Thermal Safe Mode"
-            subtitle="Halt background pipeline when sensor exceeds 42°C"
-            value={thermalSafe}
-            onValueChange={(val) => updateSettings({ thermalSafeMode: val })}
-          />
-        </Card>
+        </GlassCard>
 
-        {/* Offline Data Storage */}
-        <Text style={styles.sectionHeader}>OFFLINE DATA STORAGE (SQLITE)</Text>
-        <Card style={styles.card}>
-          <View style={styles.localSecurePill}>
-            <MaterialCommunityIcons
-              name="shield-check"
-              size={18}
-              color={Colors.vehicleCar}
-            />
-            <Text style={styles.localSecureText}>
-              100% Local Offline Security (Zero remote retention)
-            </Text>
-          </View>
+        {/* Data & Backup */}
+        <GlassCard>
+          <Text className="text-base font-bold text-slate-900">Your Data</Text>
+          <Text className="text-xs text-slate-500 mt-0.5 mb-3">
+            {sessions.length} saved {sessions.length === 1 ? 'session' : 'sessions'} on this device
+          </Text>
 
-          <View style={styles.storageGrid}>
-            <View style={styles.storageBox}>
-              <Text style={styles.storageVal}>{storage.dbFormatted}</Text>
-              <Text style={styles.storageSub}>{sessions.length} Local Sessions</Text>
-            </View>
-            <View style={styles.storageBox}>
-              <Text style={styles.storageVal}>{storage.cacheFormatted}</Text>
-              <Text style={styles.storageSub}>Cached App Files</Text>
-            </View>
-          </View>
-
-          <Button
-            title="Backup SQLite Database"
-            onPress={handleBackupDb}
-            leftIcon={
-              <MaterialCommunityIcons
-                name="database-export"
-                size={18}
-                color={Colors.onPrimary}
-              />
-            }
-          />
-          <Button
-            title="Load Demo Data (Sample Records)"
-            variant="subtle"
-            onPress={handleSeedDemo}
-            leftIcon={
-              <MaterialCommunityIcons
-                name="database-plus-outline"
-                size={18}
-                color={Colors.textPrimary}
-              />
-            }
-          />
-          <Button
-            title={`Clear Cached Files (${storage.cacheFormatted})`}
-            variant="outline"
-            onPress={() => setClearCacheVisible(true)}
-            leftIcon={
-              <MaterialCommunityIcons
-                name="broom"
-                size={18}
-                color={Colors.textPrimary}
-              />
-            }
-          />
-          <Button
-            title="Reset All SQLite Records"
-            variant="danger"
-            onPress={handleClearAllDb}
-            leftIcon={
-              <MaterialCommunityIcons
-                name="trash-can-outline"
-                size={18}
-                color={Colors.vehicleTruck}
-              />
-            }
-          />
-        </Card>
-
-        {/* Connectivity & Backend Sync */}
-        <Text style={styles.sectionHeader}>
-          CONNECTIVITY & BACKEND SYNC (OPTIONAL)
-        </Text>
-        <Card style={styles.card}>
-          <ToggleRow
-            icon="cloud-sync-outline"
-            title="Cloud Telemetry Sync"
-            subtitle="Field data remains local until manual sync"
-            value={cloudSync}
-            onValueChange={(val) => updateSettings({ cloudSyncEnabled: val })}
-          />
-          <Text style={styles.fieldTitle}>Remote Inference Endpoint</Text>
-          <View style={styles.endpointRow}>
-            <TextInput
-              value={endpoint}
-              onChangeText={(val) => updateSettings({ remoteEndpoint: val })}
-              style={styles.endpointInput}
-              autoCapitalize="none"
-            />
-            <Pressable
-              onPress={() =>
-                Alert.alert(
-                  'Endpoint Test',
-                  'Remote AI backend connectivity will be implemented in Phase 5.'
-                )
+          <View className="gap-2.5">
+            <Button
+              title="Export Backup File"
+              onPress={handleBackup}
+              leftIcon={
+                <MaterialCommunityIcons
+                  name="export-variant"
+                  size={18}
+                  color="#FFFFFF"
+                />
               }
-              style={styles.testBtn}>
-              <Text style={styles.testBtnText}>Test</Text>
-            </Pressable>
+            />
+            <Button
+              title="Load Sample Data"
+              variant="glass"
+              onPress={handleLoadSample}
+              leftIcon={
+                <MaterialCommunityIcons
+                  name="playlist-plus"
+                  size={18}
+                  color="#0F172A"
+                />
+              }
+            />
+            <Button
+              title="Clear All Saved Data"
+              variant="danger"
+              onPress={() => setClearVisible(true)}
+              leftIcon={
+                <MaterialCommunityIcons
+                  name="trash-can-outline"
+                  size={18}
+                  color="#DC2626"
+                />
+              }
+            />
           </View>
-        </Card>
+        </GlassCard>
 
-        {/* About & System Diagnostics */}
-        <Text style={styles.sectionHeader}>ABOUT & SYSTEM DIAGNOSTICS</Text>
-        <Card style={styles.card}>
-          <View style={styles.rowBetween}>
+        {/* About */}
+        <GlassCard>
+          <View className="flex-row items-center justify-between">
             <View>
-              <Text style={styles.fieldTitle}>Traffic Count Mobile</Text>
-              <Text style={styles.fieldSub}>v1.0.0-phase2</Text>
+              <Text className="text-sm font-bold text-slate-900">
+                Traffic Count
+              </Text>
+              <Text className="text-xs text-slate-500">Version 1.0</Text>
             </View>
-            <Badge label="Phase 2 SQLite" variant="success" />
+            <MaterialCommunityIcons
+              name="traffic-light"
+              size={22}
+              color="#0284C7"
+            />
           </View>
-          <View style={styles.stackPills}>
-            {['Expo', 'React Native', 'TypeScript', 'expo-sqlite', 'CSV Export'].map(
-              (item) => (
-                <Badge key={item} label={item} variant="subtle" />
-              )
-            )}
-          </View>
-        </Card>
+        </GlassCard>
       </ScrollView>
 
       <ConfirmModal
-        visible={clearCacheVisible}
-        title="Clear Cached Files?"
-        message="This will remove temporary cached files. Your SQLite session records and count events will NOT be deleted."
-        confirmLabel="Clear Cache"
+        visible={clearVisible}
+        title="Clear All Saved Data?"
+        message="This will permanently delete all saved counting sessions from this device."
+        confirmLabel="Clear All"
         destructive
-        onConfirm={() => {
-          setClearCacheVisible(false);
-          const freed = clearCacheFiles();
-          setStorageTick((t) => t + 1);
-          Alert.alert('Cache Cleared', `Freed ${formatBytes(freed)} of cached data.`);
+        onConfirm={async () => {
+          setClearVisible(false);
+          await clearAllDatabaseData();
+          notifyDatabaseChanged();
+          Alert.alert('Cleared', 'All saved sessions have been removed.');
         }}
-        onCancel={() => setClearCacheVisible(false)}
+        onCancel={() => setClearVisible(false)}
       />
-    </View>
+    </GlassBackground>
   );
 }
 
@@ -395,107 +209,18 @@ function ToggleRow({
   onValueChange: (val: boolean) => void;
 }) {
   return (
-    <View style={styles.toggleRow}>
-      <MaterialCommunityIcons name={icon} size={20} color={Colors.textSecondary} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.fieldTitle}>{title}</Text>
-        <Text style={styles.fieldSub}>{subtitle}</Text>
+    <View className="flex-row items-center gap-3 rounded-2xl bg-white/60 border border-white/80 px-3 py-2.5">
+      <MaterialCommunityIcons name={icon} size={20} color="#475569" />
+      <View className="flex-1">
+        <Text className="text-sm font-semibold text-slate-900">{title}</Text>
+        <Text className="text-xs text-slate-500">{subtitle}</Text>
       </View>
       <Switch
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: Colors.borders, true: Colors.primaryDark }}
-        thumbColor={Colors.surface}
+        trackColor={{ false: '#CBD5E1', true: '#0284C7' }}
+        thumbColor="#FFFFFF"
       />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.backgroundCanvas },
-  scroll: { flex: 1 },
-  content: { padding: Spacing.margin, gap: Spacing.sm, paddingBottom: Spacing.xl },
-  sectionHeader: {
-    ...Typography.labelMd,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    color: Colors.textMuted,
-    marginTop: Spacing.sm,
-    paddingHorizontal: 2,
-  },
-  card: { gap: 12 },
-  fieldTitle: { ...Typography.bodyMd, fontWeight: '700', color: Colors.textPrimary },
-  fieldSub: { ...Typography.bodySm, color: Colors.textSecondary },
-  selectBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Colors.subtleSurface,
-    padding: 12,
-    borderRadius: BorderRadius.xl,
-  },
-  selectText: { ...Typography.bodyMd, color: Colors.textPrimary, flex: 1 },
-  rowBetween: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  stepBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: BorderRadius.lg,
-    backgroundColor: Colors.subtleSurface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.borders,
-  },
-  stepText: { ...Typography.bodyLg, fontWeight: '700', color: Colors.textPrimary },
-  stepVal: { ...Typography.bodyMd, fontFamily: Typography.counterMd.fontFamily, fontWeight: '700', color: Colors.primaryDark },
-  dirRow: { flexDirection: 'row', gap: 8 },
-  dirBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.lg,
-    backgroundColor: Colors.subtleSurface,
-    alignItems: 'center',
-  },
-  dirBtnActive: { backgroundColor: Colors.primaryDark },
-  dirText: { ...Typography.labelMd, color: Colors.textSecondary, fontWeight: '600' },
-  dirTextActive: { color: Colors.onPrimary },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  localSecurePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Colors.vehicleCarTint,
-    padding: 10,
-    borderRadius: BorderRadius.lg,
-  },
-  localSecureText: { ...Typography.labelMd, color: Colors.vehicleCar, fontWeight: '700', flex: 1 },
-  storageGrid: { flexDirection: 'row', gap: 8 },
-  storageBox: { flex: 1, backgroundColor: Colors.subtleSurface, padding: 12, borderRadius: BorderRadius.xl, gap: 2 },
-  storageVal: { ...Typography.headlineMd, fontFamily: Typography.counterMd.fontFamily, color: Colors.textPrimary },
-  storageSub: { ...Typography.bodySm, color: Colors.textSecondary },
-  endpointRow: { flexDirection: 'row', gap: 8 },
-  endpointInput: {
-    flex: 1,
-    backgroundColor: Colors.subtleSurface,
-    borderRadius: BorderRadius.lg,
-    paddingHorizontal: 12,
-    height: 40,
-    ...Typography.bodySm,
-    color: Colors.textPrimary,
-  },
-  testBtn: {
-    backgroundColor: Colors.primaryFixed,
-    paddingHorizontal: 14,
-    borderRadius: BorderRadius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  testBtnText: { ...Typography.labelMd, color: Colors.onPrimaryFixed, fontWeight: '700' },
-  stackPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-});

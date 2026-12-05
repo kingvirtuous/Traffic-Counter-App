@@ -1,15 +1,7 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextStyle,
-  View,
-  ViewStyle,
-} from 'react-native';
-import { BorderRadius, Colors, Elevation, Spacing, Typography } from '@/src/constants';
+import { Pressable, Text, View, ViewStyle } from 'react-native';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'subtle' | 'danger' | 'outline';
+export type ButtonVariant = 'primary' | 'glass' | 'danger' | 'subtle';
 
 interface ButtonProps {
   title: string;
@@ -18,9 +10,28 @@ interface ButtonProps {
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   disabled?: boolean;
+  className?: string;
   style?: ViewStyle;
-  textStyle?: TextStyle;
 }
+
+const VARIANT_CLASSES: Record<ButtonVariant, { container: string; text: string }> = {
+  primary: {
+    container: 'bg-sky-600 border border-sky-500 shadow-sm shadow-sky-600/25',
+    text: 'text-white',
+  },
+  glass: {
+    container: 'bg-white/75 border border-white/90',
+    text: 'text-slate-900',
+  },
+  subtle: {
+    container: 'bg-slate-900/5 border border-slate-900/10',
+    text: 'text-slate-800',
+  },
+  danger: {
+    container: 'bg-red-500/10 border border-red-500/25',
+    text: 'text-red-600',
+  },
+};
 
 export function Button({
   title,
@@ -29,96 +40,19 @@ export function Button({
   leftIcon,
   rightIcon,
   disabled = false,
+  className = '',
   style,
-  textStyle,
 }: ButtonProps) {
+  const styles = VARIANT_CLASSES[variant];
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={({ pressed }) => [
-        styles.base,
-        VARIANT_STYLES[variant],
-        pressed && !disabled && styles.pressed,
-        disabled && styles.disabled,
-        style,
-      ]}>
-      {leftIcon ? <View style={styles.leftIcon}>{leftIcon}</View> : null}
-      <Text
-        style={[
-          styles.label,
-          VARIANT_TEXT_STYLES[variant],
-          textStyle,
-        ]}
-        numberOfLines={1}>
-        {title}
-      </Text>
-      {rightIcon ? <View style={styles.rightIcon}>{rightIcon}</View> : null}
+      style={style}
+      className={`h-12 flex-row items-center justify-center gap-2 rounded-2xl px-4 active:opacity-80 ${styles.container} ${disabled ? 'opacity-50' : ''} ${className}`}>
+      {leftIcon ? <View>{leftIcon}</View> : null}
+      <Text className={`text-sm font-semibold ${styles.text}`}>{title}</Text>
+      {rightIcon ? <View>{rightIcon}</View> : null}
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  base: {
-    height: 46,
-    borderRadius: BorderRadius.button,
-    paddingHorizontal: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-  },
-  pressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.99 }],
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  leftIcon: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rightIcon: {
-    marginLeft: 'auto',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    ...Typography.bodyMd,
-    fontWeight: '600',
-  },
-});
-
-const VARIANT_STYLES: Record<ButtonVariant, ViewStyle> = {
-  primary: {
-    backgroundColor: Colors.primaryDark,
-    ...Elevation.level1,
-  },
-  secondary: {
-    backgroundColor: Colors.secondaryContainer,
-  },
-  subtle: {
-    backgroundColor: Colors.subtleSurface,
-    borderWidth: 1,
-    borderColor: Colors.borders,
-  },
-  danger: {
-    backgroundColor: Colors.vehicleTruckTint,
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  outline: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.borders,
-  },
-};
-
-const VARIANT_TEXT_STYLES: Record<ButtonVariant, TextStyle> = {
-  primary: { color: Colors.onPrimary },
-  secondary: { color: Colors.onSecondaryContainer },
-  subtle: { color: Colors.textPrimary },
-  danger: { color: Colors.vehicleTruck },
-  outline: { color: Colors.textPrimary },
-};

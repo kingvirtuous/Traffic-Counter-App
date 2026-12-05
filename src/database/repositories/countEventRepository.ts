@@ -200,3 +200,44 @@ export async function getTotalEventsCount(): Promise<number> {
   );
   return Number(row?.cnt ?? 0);
 }
+
+export async function removeLastCountEvent(
+  sessionId: string,
+  vehicleCategory: VehicleCategory
+): Promise<boolean> {
+  const db = await getDatabase();
+  const last = await db.getFirstAsync<CountEvent>(
+    'SELECT * FROM count_events WHERE sessionId = ? AND vehicleCategory = ? ORDER BY timestamp DESC, rowid DESC LIMIT 1;',
+    [sessionId, vehicleCategory]
+  );
+
+  if (!last) return false;
+
+  const catCol = CATEGORY_COLUMN[vehicleCategory];
+  const dirCol = last.direction === 'outbound' ? 'outbound' : 'inbound';
+  const hour = new Date(last.timestamp).getHours();
+  const hourlyId = `${sessionId}-h${String(hour).padStart(2, '0')}`;
+  const nowIso = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM count_events WHERE id = ?;', [last.id]);
+    await db.runAsync(
+      `UPDATE traffic_sessions
+       SET totalVehicles = MAX(0, totalVehicles - 1),
+           ${catCol} = MAX(0, ${catCol} - 1),
+           updatedAt = ?
+       WHERE id = ?;`,
+      [nowIso, sessionId]
+    );
+    await db.runAsync(
+      `UPDATE hourly_summaries
+       SET totalVehicles = MAX(0, totalVehicles - 1),
+           ${catCol} = MAX(0, ${catCol} - 1),
+           ${dirCol} = MAX(0, ${dirCol} - 1)
+       WHERE id = ?;`,
+      [hourlyId]
+    );
+  });
+
+  return true;
+}

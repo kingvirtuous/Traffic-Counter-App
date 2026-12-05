@@ -16,6 +16,7 @@ import {
   getTodayHourlyDistribution,
   insertManualCount,
   recalculateSessionTotals,
+  removeLastCountEvent,
   updateSession,
 } from '@/src/database';
 import { CountingDirection, HourlyDataPoint, TrafficSession } from '@/src/types';
@@ -88,6 +89,13 @@ export async function recordManualVehicle(
 ): Promise<TrafficSession | null> {
   await insertManualCount(sessionId, category, direction);
   return getSessionById(sessionId);
+}
+
+export async function undoManualVehicle(
+  sessionId: string,
+  category: VehicleCategory
+): Promise<boolean> {
+  return removeLastCountEvent(sessionId, category);
 }
 
 export async function completeSession(

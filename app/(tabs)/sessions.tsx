@@ -1,37 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppHeader,
   Button,
-  Card,
-  OfflineBanner,
+  GlassBackground,
+  GlassCard,
   SessionCard,
 } from '@/src/components';
-import { BorderRadius, Colors, Spacing, Typography } from '@/src/constants';
 import { seedDemoData } from '@/src/database';
 import { notifyDatabaseChanged, useSessions } from '@/src/hooks';
 
-type FilterType = 'all' | 'live_camera' | 'video_import' | 'completed' | 'in_progress';
+type FilterType = 'all' | 'live_camera' | 'video_import';
 
 const FILTERS: { key: FilterType; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'live_camera', label: 'Live Camera' },
-  { key: 'video_import', label: 'Video Import' },
-  { key: 'completed', label: 'Completed' },
-  { key: 'in_progress', label: 'In Progress' },
+  { key: 'live_camera', label: 'Live Count' },
+  { key: 'video_import', label: 'From Video' },
 ];
 
-export default function SessionsScreen() {
+export default function HistoryScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = 62 + Math.max(insets.bottom, 6);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
   const { sessions } = useSessions();
@@ -39,118 +32,93 @@ export default function SessionsScreen() {
   const filteredSessions = useMemo(() => {
     return sessions.filter((session) => {
       const matchesFilter =
-        activeFilter === 'all' ||
-        (activeFilter === 'live_camera' && session.source === 'live_camera') ||
-        (activeFilter === 'video_import' && session.source === 'video_import') ||
-        (activeFilter === 'in_progress' && session.status === 'in_progress') ||
-        (activeFilter === 'completed' &&
-          (session.status === 'completed' || session.status === 'verified'));
+        activeFilter === 'all' || session.source === activeFilter;
 
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
         session.locationName.toLowerCase().includes(q) ||
-        session.stationId.toLowerCase().includes(q) ||
-        (session.corridor?.toLowerCase().includes(q) ?? false) ||
-        (session.notes?.toLowerCase().includes(q) ?? false);
+        (session.corridor?.toLowerCase().includes(q) ?? false);
 
       return matchesFilter && matchesSearch;
     });
-  }, [activeFilter, searchQuery]);
+  }, [sessions, activeFilter, searchQuery]);
 
   return (
-    <View style={styles.screen}>
+    <GlassBackground>
       <AppHeader
-        title="Traffic Count"
-        subtitle="Survey Dashboard"
-        stationId="ST-402"
-        isOnline
+        title="History"
+        subtitle={`${sessions.length} saved ${sessions.length === 1 ? 'session' : 'sessions'}`}
       />
 
       <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}>
-        {/* Title & New Survey CTA */}
-        <View style={styles.topRow}>
-          <View style={styles.topLeft}>
-            <Text style={styles.pageTitle}>Traffic Sessions</Text>
-            <View style={styles.dbSubRow}>
-              <MaterialCommunityIcons
-                name="database-outline"
-                size={14}
-                color={Colors.textSecondary}
-              />
-              <Text style={styles.dbSubText}>
-                Station #ST-402 • SQLite Stored
-              </Text>
-            </View>
-          </View>
-          <Button
-            title="New Survey"
-            onPress={() => router.push('/counting/live')}
-            leftIcon={
-              <MaterialCommunityIcons
-                name="plus"
-                size={18}
-                color={Colors.onPrimary}
-              />
-            }
-            style={styles.newBtn}
-          />
-        </View>
-
-        <OfflineBanner />
-
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: 4,
+          paddingBottom: tabBarHeight + 24,
+          gap: 14,
+        }}>
         {/* Search Input */}
-        <View style={styles.searchWrap}>
-          <MaterialCommunityIcons
-            name="magnify"
-            size={20}
-            color={Colors.textMuted}
-          />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search station, corridor, or note..."
-            placeholderTextColor={Colors.textMuted}
-            style={styles.searchInput}
-          />
-          {searchQuery.length > 0 ? (
-            <Pressable onPress={() => setSearchQuery('')}>
-              <MaterialCommunityIcons
-                name="close-circle"
-                size={18}
-                color={Colors.textMuted}
-              />
-            </Pressable>
-          ) : null}
+        <GlassCard padded={false}>
+          <View className="flex-row items-center gap-2.5 px-3.5 h-12">
+            <MaterialCommunityIcons name="magnify" size={20} color="#64748B" />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search road or location..."
+              placeholderTextColor="#94A3B8"
+              className="flex-1 text-sm text-slate-900"
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable onPress={() => setSearchQuery('')}>
+                <MaterialCommunityIcons
+                  name="close-circle"
+                  size={18}
+                  color="#94A3B8"
+                />
+              </Pressable>
+            ) : null}
+          </View>
+        </GlassCard>
+
+        {/* Filter Pills */}
+        <View className="flex-row items-center justify-between gap-2">
+          <View className="flex-row gap-2">
+            {FILTERS.map((f) => {
+              const active = activeFilter === f.key;
+              return (
+                <Pressable
+                  key={f.key}
+                  onPress={() => setActiveFilter(f.key)}
+                  className={`rounded-full px-4 py-2 border ${
+                    active
+                      ? 'bg-sky-600 border-sky-500'
+                      : 'bg-white/65 border-white/80'
+                  }`}>
+                  <Text
+                    className={`text-xs font-semibold ${
+                      active ? 'text-white' : 'text-slate-600'
+                    }`}>
+                    {f.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Pressable
+            onPress={() => router.push('/counting/live')}
+            className="flex-row items-center gap-1 rounded-full bg-sky-500/15 border border-sky-400/30 px-3 py-2">
+            <MaterialCommunityIcons name="plus" size={16} color="#0284C7" />
+            <Text className="text-xs font-bold text-sky-700">New</Text>
+          </Pressable>
         </View>
 
-        {/* Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsRow}>
-          {FILTERS.map((filter) => {
-            const active = activeFilter === filter.key;
-            return (
-              <Pressable
-                key={filter.key}
-                onPress={() => setActiveFilter(filter.key)}
-                style={[styles.chip, active && styles.chipActive]}>
-                <Text
-                  style={[styles.chipText, active && styles.chipTextActive]}>
-                  {filter.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {/* Session List or Empty State */}
+        {/* List or Empty State */}
         {filteredSessions.length > 0 ? (
-          <View style={styles.list}>
+          <View className="gap-3">
             {filteredSessions.map((session) => (
               <SessionCard
                 key={session.id}
@@ -160,168 +128,48 @@ export default function SessionsScreen() {
             ))}
           </View>
         ) : (
-          <Card style={styles.emptyCard}>
-            <MaterialCommunityIcons
-              name="clipboard-text-search-outline"
-              size={44}
-              color={Colors.textMuted}
-            />
-            <Text style={styles.emptyTitle}>
-              {sessions.length === 0 ? 'No stored sessions yet' : 'No matching sessions'}
-            </Text>
-            <Text style={styles.emptyDesc}>
-              {sessions.length === 0
-                ? 'Start a new live counting session or load demo data into SQLite.'
-                : 'Try adjusting your search query or filter selection, or start a new traffic observation session.'}
-            </Text>
-            {sessions.length === 0 ? (
-              <Button
-                title="Load Demo Data"
-                variant="subtle"
-                onPress={async () => {
-                  await seedDemoData();
-                  notifyDatabaseChanged();
-                }}
+          <GlassCard>
+            <View className="items-center py-6 gap-2.5">
+              <MaterialCommunityIcons
+                name="clipboard-text-outline"
+                size={40}
+                color="#94A3B8"
               />
-            ) : (
-              <Button
-                title="Reset Filters"
-                variant="subtle"
-                onPress={() => {
-                  setSearchQuery('');
-                  setActiveFilter('all');
-                }}
-              />
-            )}
-          </Card>
+              <Text className="text-base font-bold text-slate-900">
+                {sessions.length === 0
+                  ? 'No sessions yet'
+                  : 'No matching sessions'}
+              </Text>
+              <Text className="text-center text-xs text-slate-500 px-4">
+                {sessions.length === 0
+                  ? 'Start a new live count or load sample data to see how history works.'
+                  : 'Try clearing your search or switching the filter.'}
+              </Text>
+              {sessions.length === 0 ? (
+                <Button
+                  title="Load Sample Data"
+                  variant="glass"
+                  onPress={async () => {
+                    await seedDemoData();
+                    notifyDatabaseChanged();
+                  }}
+                  className="mt-2 px-6"
+                />
+              ) : (
+                <Button
+                  title="Reset Filter"
+                  variant="subtle"
+                  onPress={() => {
+                    setSearchQuery('');
+                    setActiveFilter('all');
+                  }}
+                  className="mt-2 px-6"
+                />
+              )}
+            </View>
+          </GlassCard>
         )}
-
-        {/* Offline Integrity Notice */}
-        <View style={styles.footerNote}>
-          <MaterialCommunityIcons
-            name="shield-check-outline"
-            size={18}
-            color={Colors.vehicleCar}
-          />
-          <Text style={styles.footerNoteText}>
-            All session logs are stored offline in local SQLite with
-            cryptographic audit hashes.
-          </Text>
-        </View>
       </ScrollView>
-    </View>
+    </GlassBackground>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Colors.backgroundCanvas,
-  },
-  scroll: {
-    flex: 1,
-  },
-  content: {
-    padding: Spacing.margin,
-    gap: Spacing.md,
-    paddingBottom: Spacing.xl,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  topLeft: {
-    flex: 1,
-    gap: 2,
-  },
-  pageTitle: {
-    ...Typography.headlineMd,
-    color: Colors.textPrimary,
-  },
-  dbSubRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  dbSubText: {
-    ...Typography.bodySm,
-    color: Colors.textSecondary,
-  },
-  newBtn: {
-    height: 40,
-    paddingHorizontal: 14,
-  },
-  searchWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    borderColor: Colors.borders,
-    paddingHorizontal: 12,
-    height: 44,
-    gap: 8,
-  },
-  searchInput: {
-    flex: 1,
-    ...Typography.bodyMd,
-    color: Colors.textPrimary,
-  },
-  chipsRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.borders,
-  },
-  chipActive: {
-    backgroundColor: Colors.primaryDark,
-    borderColor: Colors.primaryDark,
-  },
-  chipText: {
-    ...Typography.labelMd,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-  },
-  chipTextActive: {
-    color: Colors.onPrimary,
-  },
-  list: {
-    gap: Spacing.md,
-  },
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
-    gap: Spacing.sm,
-  },
-  emptyTitle: {
-    ...Typography.headlineSm,
-    color: Colors.textPrimary,
-  },
-  emptyDesc: {
-    ...Typography.bodySm,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: Spacing.md,
-  },
-  footerNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.subtleSurface,
-    padding: 12,
-    borderRadius: BorderRadius.xl,
-    gap: 10,
-  },
-  footerNoteText: {
-    flex: 1,
-    ...Typography.bodySm,
-    color: Colors.textSecondary,
-  },
-});
