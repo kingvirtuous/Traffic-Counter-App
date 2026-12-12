@@ -1,0 +1,10 @@
+# Traffic-tuned ByteTrack configuration.
+# The defaults are already good for pedestrians; traffic needs a longer
+# memory so a car keeps its ID while briefly hidden behind a truck/bus.
+tracker_type: bytetrack
+track_high_thresh: 0.4
+track_low_thresh: 0.1
+new_track_thresh: 0.5
+track_buffer: 60        # ~2 s at 30 fps — survives short occlusions
+match_thresh: 0.8
+fuse_score: True

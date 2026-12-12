@@ -1,0 +1,8 @@
+.venv/
+output/
+samples/
+models/
+*.pt
+*.onnx
+*.tflite
+__pycache__/
