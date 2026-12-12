@@ -12,7 +12,7 @@ import {
   GlassBackground,
   GlassCard,
 } from '@/src/components';
-import { createSession, insertCountEvent } from '@/src/database';
+import { createSession, insertCountEvent, updateSession } from '@/src/database';
 import { SAMPLE_VIDEO_METADATA } from '@/src/data/sampleData';
 import {
   SimulatedDetectorStream,
@@ -115,8 +115,18 @@ export default function VideoCountScreen() {
       const tripwire = new TripwireDetector();
       const totalFrames = 65;
 
+      const persistSuppressed = async () => {
+        const suppressed = tripwire.getSuppressedCount();
+        if (suppressed > 0) {
+          await updateSession(session.id, {
+            duplicatesSuppressed: suppressed,
+          });
+        }
+      };
+
       for (let f = 1; f <= totalFrames; f++) {
         if (cancelledRef.current) {
+          await persistSuppressed();
           await completeSession(session.id, Math.max(60, f * 30));
           notifyDatabaseChanged();
           setJobState('waiting');
@@ -157,6 +167,7 @@ export default function VideoCountScreen() {
         await new Promise((r) => setTimeout(r, 60));
       }
 
+      await persistSuppressed();
       await completeSession(session.id, 3600);
       notifyDatabaseChanged();
       setProgress(100);

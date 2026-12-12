@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Traffic Count — Ground Truth Counter</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --panel: #1e293b;
+        --panel-2: #273449;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --line: #334155;
+        --sky: #38bdf8;
+        --green: #34d399;
+        --amber: #fbbf24;
+        --violet: #a78bfa;
+        --red: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 20px 16px 48px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 13px;
+        margin: 0 0 18px;
+        line-height: 1.5;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+        gap: 16px;
+      }
+      @media (max-width: 860px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px;
+      }
+      .panel h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+      video {
+        width: 100%;
+        max-height: 56vh;
+        background: #000;
+        border-radius: 10px;
+        display: block;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .row + .row {
+        margin-top: 10px;
+      }
+      button {
+        cursor: pointer;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--text);
+        border-radius: 9px;
+        padding: 8px 12px;
+        font-size: 13px;
+        font-weight: 600;
+        transition: background 0.12s, border-color 0.12s, transform 0.06s;
+      }
+      button:hover {
+        background: #334155;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button.primary {
+        background: #0284c7;
+        border-color: #0ea5e9;
+        color: #fff;
+      }
+      button.primary:hover {
+        background: #0ea5e9;
+      }
+      button.ghost {
+        background: transparent;
+      }
+      button.small {
+        padding: 5px 9px;
+        font-size: 12px;
+      }
+      button.active {
+        background: var(--sky);
+        border-color: var(--sky);
+        color: #0f172a;
+      }
+      label {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      input[type="text"],
+      input[type="number"],
+      textarea {
+        background: #0b1220;
+        border: 1px solid var(--line);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 13px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      input[type="text"] {
+        flex: 1;
+        min-width: 160px;
+      }
+      input[type="number"] {
+        width: 70px;
+      }
+      input[type="file"] {
+        color: var(--muted);
+        font-size: 13px;
+        max-width: 100%;
+      }
+      .time {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .card {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color 0.12s, transform 0.06s;
+      }
+      .card:hover {
+        border-color: var(--sky);
+      }
+      .card:active {
+        transform: scale(0.98);
+      }
+      .card .kbd {
+        float: right;
+        font-size: 11px;
+        color: var(--muted);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 0 5px;
+      }
+      .card .num {
+        font-size: 30px;
+        font-weight: 800;
+        line-height: 1.1;
+      }
+      .card .name {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .card.car {
+        box-shadow: inset 3px 0 0 var(--green);
+      }
+      .card.motorcycle {
+        box-shadow: inset 3px 0 0 var(--amber);
+      }
+      .card.bus {
+        box-shadow: inset 3px 0 0 var(--violet);
+      }
+      .card.truck {
+        box-shadow: inset 3px 0 0 var(--red);
+      }
+      .card.flash {
+        animation: flash 0.18s ease-out;
+      }
+      @keyframes flash {
+        from {
+          background: #3b4d68;
+        }
+        to {
+          background: var(--panel-2);
+        }
+      }
+      .total-line {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .total-line .big {
+        font-size: 34px;
+        font-weight: 800;
+      }
+      .total-line .meta {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      textarea {
+        width: 100%;
+        resize: vertical;
+        min-height: 56px;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      kbd {
+        background: #0b1220;
+        border: 1px solid var(--line);
+        border-bottom-width: 2px;
+        border-radius: 5px;
+        padding: 1px 5px;
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .manifest-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 0;
+        border-top: 1px solid var(--line);
+      }
+      .manifest-row:first-child {
+        border-top: none;
+      }
+      .manifest-name {
+        font-size: 13px;
+        font-weight: 700;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        word-break: break-all;
+      }
+      .manifest-counts {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .empty {
+        font-size: 12px;
+        color: var(--muted);
+        padding: 8px 0;
+      }
+      .sep {
+        height: 1px;
+        background: var(--line);
+        margin: 14px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Ground Truth Counter</h1>
+      <p class="sub">
+        Watch a clip and press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>
+        <kbd>4</kbd> each time a Car / Motorcycle / Bus / Truck passes.
+        <kbd>Space</kbd> play/pause · <kbd>←</kbd> <kbd>→</kbd> step ·
+        <kbd>Backspace</kbd> undo. Then add the clip to the manifest and download
+        <code>clips.csv</code> for <code>benchmark.py</code>. Everything stays on
+        this computer.
+      </p>
+
+      <div class="grid">
+        <!-- LEFT: video + controls -->
+        <div>
+          <div class="panel">
+            <input id="file" type="file" accept="video/*" />
+            <div style="height: 12px"></div>
+            <video id="video" playsinline></video>
+
+            <div class="row" style="margin-top: 12px">
+              <button id="play" class="primary" type="button">Play</button>
+              <button id="back" type="button" title="Step back one frame">◀ Step</button>
+              <button id="forward" type="button" title="Step forward one frame">Step ▶</button>
+              <button id="undo" type="button">Undo (Backspace)</button>
+              <button id="reset" class="ghost" type="button">Reset counts</button>
+            </div>
+
+            <div class="row">
+              <span class="time">Speed</span>
+              <button data-speed="0.25" class="small" type="button">0.25×</button>
+              <button data-speed="0.5" class="small" type="button">0.5×</button>
+              <button data-speed="1" class="small" type="button">1×</button>
+              <button data-speed="2" class="small" type="button">2×</button>
+              <span class="time" id="time" style="margin-left: auto">0.0s</span>
+            </div>
+
+            <div class="row">
+              <label for="fps">Frame step (fps)</label>
+              <input id="fps" type="number" min="1" max="240" value="30" />
+              <label for="clip">Clip path</label>
+              <input id="clip" type="text" placeholder="samples/highway.mp4" />
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top: 16px">
+            <h2>What the CSV row looks like</h2>
+            <textarea id="row-preview" readonly placeholder="samples/highway.mp4,120,72,20,6,22"></textarea>
+            <div class="row" style="margin-top: 10px">
+              <button id="copy-row" type="button">Copy current row</button>
+              <span class="hint">
+                Paste into <code>ai/benchmarks/clips.csv</code>, or use the
+                manifest on the right.
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: tallies + manifest -->
+        <div>
+          <div class="panel">
+            <h2>Counts</h2>
+            <div class="cards">
+              <div class="card car" id="card-car">
+                <span class="kbd">1</span>
+                <div class="num" id="count-car">0</div>
+                <div class="name">Car</div>
+              </div>
+              <div class="card motorcycle" id="card-motorcycle">
+                <span class="kbd">2</span>
+                <div class="num" id="count-motorcycle">0</div>
+                <div class="name">Motorcycle</div>
+              </div>
+              <div class="card bus" id="card-bus">
+                <span class="kbd">3</span>
+                <div class="num" id="count-bus">0</div>
+                <div class="name">Bus</div>
+              </div>
+              <div class="card truck" id="card-truck">
+                <span class="kbd">4</span>
+                <div class="num" id="count-truck">0</div>
+                <div class="name">Truck</div>
+              </div>
+            </div>
+            <div class="total-line">
+              <div>
+                <div class="big" id="total">0</div>
+                <div class="meta">vehicles counted</div>
+              </div>
+              <div class="meta" style="text-align: right">
+                presses<br /><strong id="history">0</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top: 16px">
+            <h2>Manifest — <span id="manifest-count">0</span> clip(s)</h2>
+            <div id="manifest"></div>
+            <div class="sep"></div>
+            <div class="row">
+              <button id="add-manifest" class="primary" type="button">
+                Add clip to manifest
+              </button>
+              <button id="download-manifest" type="button">
+                Download clips.csv
+              </button>
+            </div>
+            <p class="hint" style="margin: 10px 0 0">
+              Saving the same clip path again updates its row. The manifest is
+              stored in this browser.
+            </p>
+          </div>
+
+          <div class="panel" style="margin-top: 16px">
+            <h2>Accuracy workflow</h2>
+            <p class="hint" style="margin: 0">
+              1. Count each clip here.<br />
+              2. Download <code>clips.csv</code> into
+              <code>ai/benchmarks/</code>.<br />
+              3. Run the AI:
+              <code>.venv\Scripts\python count_video.py --source samples\clip.mp4</code
+              ><br />
+              4. Run:
+              <code>.venv\Scripts\python benchmark.py --manifest benchmarks\clips.csv</code>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="counter-core.js"></script>
+    <script src="ground-truth.js"></script>
+  </body>
+</html>

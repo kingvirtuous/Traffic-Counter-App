@@ -3,8 +3,8 @@
  * Normalized coordinates [0..1] relative to frame width/height.
  */
 
-import { VehicleCategory } from '@/src/constants';
-import { CountingDirection } from '@/src/types';
+import type { VehicleCategory } from '@/src/constants';
+import type { CountingDirection } from '@/src/types';
 
 export interface NormalizedBox {
   x: number; // left [0..1]
@@ -38,6 +38,20 @@ export interface TripwireConfig {
   directionMode: CountingDirection;
   confidenceThreshold: number; // 0..100
   debounceSeconds: number;
+  /**
+   * Cross-track duplicate guard window in seconds. When a *new* tracking ID
+   * crosses the line shortly after another crossing of the same class at a
+   * similar horizontal position, it is treated as the same vehicle after a
+   * tracker ID switch and is not counted again. Set to 0 to disable.
+   * Defaults to 1.0 s when omitted.
+   */
+  duplicateWindowSeconds?: number;
+  /**
+   * Maximum normalized horizontal distance (0..1) between two crossings for
+   * the duplicate guard to consider them the same vehicle.
+   * Defaults to 0.05 (5% of frame width) when omitted.
+   */
+  duplicateMaxX?: number;
 }
 
 export interface CrossingEvent {

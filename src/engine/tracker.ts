@@ -4,7 +4,7 @@
  * to prevent double-counting.
  */
 
-import { NormalizedBox, RawDetection, TrackedVehicle } from './types';
+import type { NormalizedBox, RawDetection, TrackedVehicle } from './types';
 
 function computeIoU(a: NormalizedBox, b: NormalizedBox): number {
   const xA = Math.max(a.x, b.x);

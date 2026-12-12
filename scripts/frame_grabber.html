@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Traffic frame extractor</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+      }
+      canvas {
+        display: block;
+      }
+      video {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <video id="video" muted playsinline preload="auto"></video>
+    <script>
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+
+      function waitForSeek(target) {
+        return new Promise((resolve, reject) => {
+          const onSeeked = () => {
+            video.removeEventListener('seeked', onSeeked);
+            video.removeEventListener('error', onError);
+            resolve();
+          };
+          const onError = () => {
+            video.removeEventListener('seeked', onSeeked);
+            video.removeEventListener('error', onError);
+            reject(new Error('video error while seeking'));
+          };
+          video.addEventListener('seeked', onSeeked);
+          video.addEventListener('error', onError);
+          video.currentTime = target;
+        });
+      }
+
+      function seek(target) {
+        const safe = Math.min(
+          Math.max(0, target),
+          Math.max(0, video.duration - 0.02)
+        );
+        if (Math.abs(video.currentTime - safe) < 0.001) return Promise.resolve();
+        return waitForSeek(safe);
+      }
+
+      window.ready = new Promise((resolve, reject) => {
+        video.addEventListener('error', () => {
+          reject(
+            new Error(
+              'video failed to load: ' +
+                (video.error ? video.error.message : 'unknown error')
+            )
+          );
+        });
+        video.addEventListener('loadedmetadata', () => {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          resolve({
+            duration: video.duration,
+            width: video.videoWidth,
+            height: video.videoHeight,
+          });
+        });
+        video.src = '../traffic%20example.mp4';
+        video.load();
+      });
+
+      window.frame = async (time) => {
+        await seek(time);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/png');
+      };
+
+      window.grabFrames = async (startTime, endTime, count, width) => {
+        const w = Math.max(16, Math.round(width || 160));
+        const h = Math.max(
+          8,
+          Math.round((w * video.videoHeight) / video.videoWidth)
+        );
+        const small = document.createElement('canvas');
+        small.width = w;
+        small.height = h;
+        const sctx = small.getContext('2d', { willReadFrequently: true });
+        const total = Math.max(1, Math.round(count || 1));
+        const frames = [];
+        const times = [];
+        const span = Math.max(0, endTime - startTime);
+        const step = total <= 1 ? 0 : span / (total - 1);
+
+        for (let i = 0; i < total; i += 1) {
+          const t = Math.min(
+            Math.max(0, startTime + step * i),
+            Math.max(0, video.duration - 0.05)
+          );
+          await seek(t);
+          sctx.drawImage(video, 0, 0, w, h);
+          const data = sctx.getImageData(0, 0, w, h).data;
+          const gray = new Uint8Array(w * h);
+          for (let p = 0, q = 0; p < data.length; p += 4, q += 1) {
+            gray[q] =
+              (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+          }
+          let binary = '';
+          const chunk = 0x8000;
+          for (let p = 0; p < gray.length; p += chunk) {
+            binary += String.fromCharCode.apply(
+              null,
+              gray.subarray(p, Math.min(gray.length, p + chunk))
+            );
+          }
+          frames.push(btoa(binary));
+          times.push(t);
+        }
+
+        return { width: w, height: h, step, times, frames };
+      };
+
+      window.montage = async (times, cols) => {
+        const columns = cols || 4;
+        const thumbWidth = 360;
+        const thumbHeight = Math.max(
+          120,
+          Math.round((thumbWidth * video.videoHeight) / video.videoWidth)
+        );
+        const labelHeight = 26;
+        const rows = Math.ceil(times.length / columns);
+        const out = document.createElement('canvas');
+        out.width = columns * thumbWidth;
+        out.height = rows * (thumbHeight + labelHeight);
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#111827';
+        octx.fillRect(0, 0, out.width, out.height);
+
+        for (let i = 0; i < times.length; i += 1) {
+          await seek(times[i]);
+          const x = (i % columns) * thumbWidth;
+          const y = Math.floor(i / columns) * (thumbHeight + labelHeight);
+          octx.drawImage(video, x, y, thumbWidth, thumbHeight);
+          octx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+          octx.fillRect(x, y + thumbHeight, thumbWidth, labelHeight);
+          octx.fillStyle = '#7dd3fc';
+          octx.font = 'bold 16px monospace';
+          octx.fillText(times[i].toFixed(2) + 's', x + 8, y + thumbHeight + 18);
+        }
+
+        return out.toDataURL('image/png');
+      };
+
+      window.analyzeGrid = async (count, width) => {
+        const sampleCount = Math.max(2, count || 64);
+        const w = Math.max(16, width || 40);
+        const h = Math.max(8, Math.round((w * video.videoHeight) / video.videoWidth));
+        const small = document.createElement('canvas');
+        small.width = w;
+        small.height = h;
+        const sctx = small.getContext('2d', { willReadFrequently: true });
+
+        const duration = video.duration;
+        const times = [];
+        for (let i = 0; i < sampleCount; i += 1) {
+          times.push(
+            Math.min(duration - 0.05, (duration * i) / (sampleCount - 1))
+          );
+        }
+
+        const sum = new Float64Array(w * h);
+        const sumSq = new Float64Array(w * h);
+        const diffs = [];
+        let previous = null;
+
+        for (const t of times) {
+          await seek(t);
+          sctx.drawImage(video, 0, 0, w, h);
+          const data = sctx.getImageData(0, 0, w, h).data;
+          const gray = new Float32Array(w * h);
+          for (let i = 0, j = 0; i < data.length; i += 4, j += 1) {
+            gray[j] =
+              data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+          }
+
+          let diff = 0;
+          if (previous) {
+            for (let i = 0; i < gray.length; i += 1) {
+              diff += Math.abs(gray[i] - previous[i]);
+            }
+            diff /= gray.length;
+          }
+          diffs.push(diff);
+
+          for (let i = 0; i < gray.length; i += 1) {
+            sum[i] += gray[i];
+            sumSq[i] += gray[i] * gray[i];
+          }
+          previous = gray;
+        }
+
+        const mean = new Float32Array(w * h);
+        const std = new Float32Array(w * h);
+        for (let i = 0; i < w * h; i += 1) {
+          const m = sum[i] / times.length;
+          mean[i] = m;
+          std[i] = Math.sqrt(Math.max(0, sumSq[i] / times.length - m * m));
+        }
+
+        return {
+          width: w,
+          height: h,
+          sampleCount: times.length,
+          sampleIntervalSeconds: duration / Math.max(1, times.length - 1),
+          duration,
+          diffs,
+          mean: Array.from(mean),
+          std: Array.from(std),
+        };
+      };
+    </script>
+  </body>
+</html>

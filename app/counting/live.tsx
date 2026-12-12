@@ -11,7 +11,7 @@ import {
   GlassCard,
 } from '@/src/components';
 import { VEHICLE_CATEGORIES, VehicleCategory } from '@/src/constants';
-import { insertCountEvent } from '@/src/database';
+import { insertCountEvent, updateSession } from '@/src/database';
 import {
   SimulatedDetectorStream,
   TrackedVehicle,
@@ -186,6 +186,12 @@ export default function LiveCountScreen() {
     if (!sessionId || saving) return;
     setSaving(true);
     try {
+      const suppressed = tripwireRef.current.getSuppressedCount();
+      if (suppressed > 0) {
+        await updateSession(sessionId, {
+          duplicatesSuppressed: suppressed,
+        });
+      }
       await completeSession(sessionId, elapsedSeconds);
       notifyDatabaseChanged();
       setStopModalVisible(false);
