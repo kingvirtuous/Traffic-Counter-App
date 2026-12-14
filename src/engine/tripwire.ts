@@ -18,6 +18,7 @@ import type { CrossingEvent, TrackedVehicle, TripwireConfig } from './types';
  *  switches without swallowing normally spaced vehicles. */
 const DEFAULT_DUPLICATE_WINDOW_SECONDS = 1.0;
 const DEFAULT_DUPLICATE_MAX_X = 0.05;
+const DEFAULT_MIN_HITS = 3;
 
 interface RecentCrossing {
   atMs: number;
@@ -55,6 +56,7 @@ export class TripwireDetector {
   ): CrossingEvent[] {
     const events: CrossingEvent[] = [];
     const debounceMs = Math.max(0, config.debounceSeconds) * 1000;
+    const minHits = Math.max(1, Math.round(config.minHits ?? DEFAULT_MIN_HITS));
     const duplicateWindowMs =
       Math.max(
         0,
@@ -70,6 +72,7 @@ export class TripwireDetector {
     for (const track of tracks) {
       if (track.crossed) continue;
       if (track.confidence < config.confidenceThreshold) continue;
+      if (track.ageFrames < minHits) continue;
 
       const crossedInbound =
         track.prevCenterY < config.lineY && track.centerY >= config.lineY;

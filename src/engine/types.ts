@@ -39,6 +39,13 @@ export interface TripwireConfig {
   confidenceThreshold: number; // 0..100
   debounceSeconds: number;
   /**
+   * Minimum number of frames a track must be observed before it is allowed to
+   * count. Filters one-frame detector ghosts and unstable newborn tracks.
+   * Defaults to 3 when omitted (matches the PC reference pipeline). Set to 1
+   * to count on the first observation.
+   */
+  minHits?: number;
+  /**
    * Cross-track duplicate guard window in seconds. When a *new* tracking ID
    * crosses the line shortly after another crossing of the same class at a
    * similar horizontal position, it is treated as the same vehicle after a
