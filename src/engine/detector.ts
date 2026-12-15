@@ -5,8 +5,17 @@
  * before connecting a native TFLite/ONNX frame processor or remote AI API.
  */
 
-import { VehicleCategory } from '@/src/constants';
-import { RawDetection } from './types';
+import type { VehicleCategory } from '@/src/constants';
+import type { NormalizedBox, RawDetection } from './types';
+
+/**
+ * A frame source that yields vehicle detections. The live screen consumes this
+ * interface so the simulated source can be swapped for a real on-device model
+ * (e.g. TFLite via VisionCamera frame processor) without changing counting/UI.
+ */
+export interface DetectionSource {
+  nextFrame(): RawDetection[];
+}
 
 interface SimulatedLaneVehicle {
   x: number;
@@ -40,7 +49,7 @@ function pickRandomCategory() {
   return CATEGORY_SPECS[0];
 }
 
-export class SimulatedDetectorStream {
+export class SimulatedDetectorStream implements DetectionSource {
   private activeVehicles: SimulatedLaneVehicle[] = [];
   private tickCount = 0;
 

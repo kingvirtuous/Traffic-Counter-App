@@ -14,10 +14,10 @@ import { VEHICLE_CATEGORIES, VehicleCategory } from '@/src/constants';
 import { insertCountEvent, updateSession } from '@/src/database';
 import {
   SimulatedDetectorStream,
-  TrackedVehicle,
   TripwireDetector,
   VehicleTracker,
 } from '@/src/engine';
+import type { DetectionSource, TrackedVehicle } from '@/src/engine';
 import { notifyDatabaseChanged, useSettings } from '@/src/hooks';
 import {
   completeSession,
@@ -60,7 +60,7 @@ export default function LiveCountScreen() {
   const [tracks, setTracks] = useState<TrackedVehicle[]>([]);
 
   const creatingRef = useRef(false);
-  const detectorRef = useRef(new SimulatedDetectorStream());
+  const detectorRef = useRef<DetectionSource>(new SimulatedDetectorStream());
   const trackerRef = useRef(new VehicleTracker());
   const tripwireRef = useRef(new TripwireDetector());
 

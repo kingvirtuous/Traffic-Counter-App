@@ -1,0 +1,2 @@
+clip,expected_total,expected_cars,expected_motorcycles,expected_buses,expected_trucks
+traffic example.mp4,12,7,4,1,0

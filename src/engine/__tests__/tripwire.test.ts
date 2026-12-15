@@ -45,6 +45,7 @@ interface TrackOptions {
   centerY?: number;
   confidence?: number;
   crossed?: boolean;
+  ageFrames?: number;
 }
 
 function makeTrack(options: TrackOptions = {}): TrackedVehicle {
@@ -62,7 +63,7 @@ function makeTrack(options: TrackOptions = {}): TrackedVehicle {
     centerX,
     centerY: options.centerY ?? 0.55,
     prevCenterY: options.prevCenterY ?? 0.45,
-    ageFrames: 10,
+    ageFrames: options.ageFrames ?? 10,
     missedFrames: 0,
     crossed: options.crossed ?? false,
   };
@@ -230,7 +231,40 @@ function makeConfig(overrides: Partial<TripwireConfig> = {}): TripwireConfig {
   check('reset clears suppressed counter', detector.getSuppressedCount() === 0);
 }
 
-// 10. End-to-end with the real VehicleTracker: an ID switch after an occlusion
+// 10. A track below minHits is not counted (ghost/unstable track guard).
+{
+  const detector = new TripwireDetector();
+  const config = makeConfig({ minHits: 3 });
+  const young = makeTrack({ trackingId: 1, ageFrames: 2 });
+  const events = detector.evaluate([young], noopTracker, config, 1000);
+  check('track below minHits is not counted', events.length === 0);
+}
+
+{
+  const detector = new TripwireDetector();
+  const config = makeConfig({ minHits: 3 });
+  const mature = makeTrack({ trackingId: 1, ageFrames: 3 });
+  const events = detector.evaluate([mature], noopTracker, config, 1000);
+  check('track at minHits is counted', events.length === 1);
+}
+
+{
+  const detector = new TripwireDetector();
+  const config = makeConfig({ minHits: 1 });
+  const newborn = makeTrack({ trackingId: 1, ageFrames: 1 });
+  const events = detector.evaluate([newborn], noopTracker, config, 1000);
+  check('minHits=1 restores first-observation counting', events.length === 1);
+}
+
+{
+  const detector = new TripwireDetector();
+  // Default minHits is 3.
+  const newborn = makeTrack({ trackingId: 1, ageFrames: 1 });
+  const events = detector.evaluate([newborn], noopTracker, makeConfig(), 1000);
+  check('default minHits blocks a one-frame track', events.length === 0);
+}
+
+// 11. End-to-end with the real VehicleTracker: an ID switch after an occlusion
 //     must not produce a second count.
 {
   const tracker = new VehicleTracker();
@@ -249,17 +283,18 @@ function makeConfig(overrides: Partial<TripwireConfig> = {}): TripwireConfig {
     counted += detector.evaluate(tracks, tracker, config, nowMs).length;
   };
 
-  step([detection(0.3)], 1000); // create track (center y 0.35)
-  step([detection(0.4)], 1100); // center y 0.45
-  step([detection(0.5)], 1200); // center y 0.55 crosses the 0.5 line
+  step([detection(0.3)], 1000); // age 1, center y 0.35
+  step([detection(0.4)], 1100); // age 2, center y 0.45
+  step([detection(0.5)], 1200); // age 3, center y 0.55 crosses the 0.5 line
   check('real tracker: crossing is counted', counted === 1);
 
   for (let i = 0; i < 6; i += 1) {
     step([], 1300 + i * 100); // lose the track (maxMissedFrames = 5)
   }
 
-  step([detection(0.4)], 1900); // reacquired as a new track ID (center y 0.45)
-  step([detection(0.5)], 2000); // crosses again 0.8 s later
+  step([detection(0.3)], 1900); // reacquired as a new track ID, age 1
+  step([detection(0.4)], 2000); // age 2
+  step([detection(0.5)], 2100); // age 3, crosses 0.9 s after first count
   check('real tracker: ID switch is not counted twice', counted === 1);
   check(
     'real tracker: suppression is recorded',
